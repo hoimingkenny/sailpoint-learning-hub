@@ -1,18 +1,50 @@
 # SailPoint Learning Hub
 
-Unofficial SailPoint study notes built with Next.js, Fumadocs and MDX.
+An **unofficial SailPoint study notebook built with Fumadocs**, Next.js, Tailwind CSS and MDX.
 
-## Getting started
+## Quick start
 
-Requires Node.js 20+.
+Prerequisites: **Node.js 22 or later** and npm.
 
 ```bash
+git clone https://github.com/hoimingkenny/sailpoint-learning-hub.git
+cd sailpoint-learning-hub
 npm install
 npm run dev
 ```
 
-Visit http://localhost:3000.
+Open **http://localhost:3000**.
 
-## Courses
+> If the terminal says `sh: next: command not found`, run `npm install` first. You must install dependencies after cloning.
 
-The product and course structure mirrors the course titles supplied by the learner. Lesson content is added incrementally from the learner's notes. This project is not affiliated with SailPoint.
+## Documentation structure
+
+- **Identity Security Cloud:** 11 training courses.
+- **IdentityIQ:** 11 training courses.
+- **SailPoint Agentic Fabric:** Reserved for future materials.
+- Each course has its own Fumadocs navigation folder and MDX pages.
+- **Extend Identity Security Cloud:** Ten lesson pages, with initial Overview notes.
+
+## Fumadocs stack
+
+- `fumadocs-core` — content loader, navigation and page tree
+- `fumadocs-mdx` — MDX compilation from `content/docs`
+- `fumadocs-ui` — documentation layout, sidebar and components
+- `app/docs/[[...slug]]/page.tsx` — renders Fumadocs docs pages
+- `components/product-nav.tsx` — product switcher
+
+For installation details see [Fumadocs' manual installation guide](https://www.fumadocs.dev/docs/next/manual-installation).
+
+## Writing notes
+
+Add or update `.mdx` files in `content/docs`. Use the corresponding `meta.json` to order lessons in the sidebar.
+
+## Verify
+
+```bash
+npm run build
+```
+
+A GitHub Actions workflow also runs a production build on pushes to main.
+
+The notes are independently authored for study purposes, not a copy of SailPoint Identity University. Not affiliated with SailPoint.
