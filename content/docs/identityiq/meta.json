@@ -1,0 +1,18 @@
+{
+  "title": "IdentityIQ",
+  "root": true,
+  "pages": [
+    "index",
+    "introduction",
+    "essentials",
+    "reporting",
+    "roles",
+    "certification",
+    "policies",
+    "explore-access-history-data",
+    "rules-scripts-api",
+    "custom-reports",
+    "advanced-provisioning-workflows",
+    "advanced-plugins"
+  ]
+}

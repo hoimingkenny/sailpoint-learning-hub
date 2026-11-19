@@ -1,0 +1,18 @@
+{
+  "title": "Identity Security Cloud",
+  "root": true,
+  "pages": [
+    "index",
+    "introduction",
+    "setup-and-administer",
+    "search",
+    "manage-compliance",
+    "extend",
+    "design-build-workflow",
+    "leverage-identity-security-data",
+    "build-access-model",
+    "ciem-essentials",
+    "configure-extend-connectors",
+    "troubleshoot"
+  ]
+}

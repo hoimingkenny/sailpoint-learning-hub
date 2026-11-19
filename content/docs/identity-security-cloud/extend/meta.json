@@ -1,0 +1,16 @@
+{
+  "title": "Extend Identity Security Cloud",
+  "pages": [
+    "index",
+    "overview",
+    "authentication-authorization",
+    "rest-apis",
+    "transforms",
+    "rules",
+    "configuration-hub",
+    "workflows",
+    "event-triggers",
+    "advanced-search",
+    "access-intelligence-center"
+  ]
+}
