@@ -185,7 +185,7 @@ identity request 頁現在用的元件全部是 **AngularJS 1.9.10** 的：
 | --- | --- | --- |
 | `SailPointClassicBundle.js` | **Angular 18.2.11**（`bootstrapApplication` / `provideRouter` / `provideClientHydration`） |
 | `ui/jspm.config.js` | 已映射 `@angular/core`、`@angular/material`、`@angular/cdk`、`@ngrx/store`、`@ngrx/effects`、`rxjs` |
-| `common/components/ngx-datatable/**` | Angular 18 的資料表，含 **`column-chooser.component.js`**（欄位選擇器）與 `table-preferences.service.js`（per-user 偏好） |
+| `common/components/ngx-datatable/**` | Angular 18 的資料表，含 **`column-chooser.component.js`**（欄位選擇器）與 `table-preferences.service.js`（per-user 偏好） ⚠️ 校正（2026-12-17）：此路徑**在 WAR 內沒有對應檔案**，實體是以 `System.register(...)` 模組形式打包在 `ui/js/bundles/SailPointClassicBundle.js`（12.8 MB）內；模組名如 `applicationDefinition/application-definition.routing.module.js` 會 import `"../common/components/ngx-datatable/constants/ngx-datatable.constants"`。對應 CSS（`.ngx-datatable`、`sp-column-chooser`）則確實存在於 `ui/css/theme.css` 與 `ui/css/application.css` |
 | Release notes | 「Application Definition Modernization」— 連接器 Add/Edit/View 已由 ExtJS 遷到 Angular 18 |
 
 **注意**：AngularJS 的 `sp-data-table` **沒有** 欄位選擇器（`columnsBtnEnabled` 預設 false 且 identity request 未傳入）；但 **Angular 18 的 `ngx-datatable` 內建 `column-chooser`**。

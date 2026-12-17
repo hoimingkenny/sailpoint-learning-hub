@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Identity Requests — IdentityIQ 9.0 Plugin 重製設計稿</title>
+<style>
+/* ============================================================
+   設計 token 直接取自 identityiq.war：
+   ui/css/theme.css  → body / .panel / .btn-white / .bg-light / .label
+   ui/css/application.css → .data-table / .identity-request-*
+   ui/css/default-variables.css → 語意色
+   ============================================================ */
+:root{
+  --iiq-body-bg:#edeff3;
+  --iiq-text:#717171;
+  --iiq-text-strong:#212b36;
+  --iiq-muted:#979797;
+  --iiq-panel-bg:#fff;
+  --iiq-border:#ebeff6;
+  --iiq-border-strong:#d8dde5;
+  --iiq-light:#ebeef5;
+  --iiq-info:#10a2ce;
+  --iiq-info-soft:#e9f5f9;
+  --iiq-success:#00842b;
+  --iiq-warning:#b46e00;
+  --iiq-warning-bg:#fdf6e3;
+  --iiq-danger:#d42511;
+  --iiq-danger-bg:#fdecea;
+  --iiq-btn-border:#637381;
+  --iiq-placeholder:#637381;
+  --iiq-shadow:0 1px 1px rgba(0,0,0,.05);
+  --iiq-radius:4px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  font-family:"Open Sans","Helvetica Neue",Helvetica,Arial,"PingFang TC","Microsoft JhengHei",sans-serif;
+  font-size:14px; line-height:1.42857143; color:var(--iiq-text); background:var(--iiq-body-bg);
+}
+a{color:var(--iiq-info);text-decoration:none}
+a:hover{text-decoration:underline}
+h1,h2,h3,h4{margin:0;font-weight:300;color:var(--iiq-text-strong)}
+h1{font-size:28px}h2{font-size:20px}h3{font-size:17px}h4{font-size:15px;font-weight:600}
+strong{color:var(--iiq-text-strong)}
+.small{font-size:12px}
+.text-muted{color:var(--iiq-muted)}
+.text-info{color:var(--iiq-info)}
+.text-danger{color:var(--iiq-danger)}
+.text-success{color:var(--iiq-success)}
+.text-warning{color:var(--iiq-warning)}
+.m-t-sm{margin-top:10px}.m-b-sm{margin-bottom:10px}.m-t{margin-top:20px}.m-b{margin-bottom:20px}
+.m-r-sm{margin-right:10px}.m-l-sm{margin-left:10px}
+.inline{display:inline-block}.v-middle{vertical-align:middle}
+.font-thin{font-weight:300}
+.text-right{text-align:right}.text-center{text-align:center}
+.hidden{display:none !important}
+.row{display:flex;flex-wrap:wrap;margin:0 -10px}
+.row>*{padding:0 10px}
+.col-6{width:50%}.col-12{width:100%}.col-4{width:33.3333%}.col-8{width:66.6667%}
+.col-2{width:16.6667%}.col-10{width:83.3333%}
+.clearfix:after{content:"";display:table;clear:both}
+
+/* ---------- IIQ shell ---------- */
+.sp-header{background:#fff;border-bottom:1px solid var(--iiq-border-strong);padding:0 20px;display:flex;align-items:center;height:56px;gap:18px}
+.sp-logo{display:flex;align-items:center;gap:10px;font-size:17px;color:var(--iiq-text-strong);font-weight:600;white-space:nowrap}
+.sp-logo .mark{width:26px;height:26px;border-radius:3px;background:var(--iiq-info);display:inline-block;position:relative}
+.sp-logo .mark:after{content:"";position:absolute;left:7px;top:6px;width:12px;height:14px;border:2px solid #fff;border-radius:1px}
+.sp-global-search{flex:1;max-width:520px;position:relative}
+.sp-global-search input{width:100%;height:34px;border:1px solid var(--iiq-border-strong);border-radius:var(--iiq-radius);padding:0 34px 0 12px;font-size:13px;color:var(--iiq-text);background:#fff}
+.sp-global-search input::placeholder{color:var(--iiq-placeholder)}
+.sp-global-search svg{position:absolute;right:10px;top:9px;opacity:.55}
+.sp-header-right{margin-left:auto;display:flex;align-items:center;gap:16px}
+.sp-header-right .ico{opacity:.7}
+.sp-user{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--iiq-text-strong)}
+.sp-user .avatar{width:28px;height:28px;border-radius:50%;background:var(--iiq-info);color:#fff;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700}
+.sp-nav{background:#fff;border-bottom:1px solid var(--iiq-border-strong);padding:0 20px;display:flex;gap:4px}
+.sp-nav a{padding:11px 14px;color:var(--iiq-text);font-size:13px;border-bottom:2px solid transparent}
+.sp-nav a.active{color:var(--iiq-info);border-bottom-color:var(--iiq-info);font-weight:600}
+.sp-body{padding:20px;max-width:1440px;margin:0 auto}
+
+/* ---------- 原型工具列（非產品 UI） ---------- */
+.proto-bar{background:#212b36;color:#fff;border-radius:var(--iiq-radius);padding:10px 16px;display:flex;align-items:center;gap:16px;margin-bottom:16px;font-size:13px}
+.proto-bar .seg{display:inline-flex;border:1px solid rgba(255,255,255,.35);border-radius:var(--iiq-radius);overflow:hidden}
+.proto-bar .seg button{background:transparent;border:0;color:#c9d3dd;padding:5px 14px;cursor:pointer;font-size:13px}
+.proto-bar .seg button.on{background:var(--iiq-info);color:#fff;font-weight:600}
+.proto-bar label{display:inline-flex;align-items:center;gap:6px;cursor:pointer;margin-left:auto}
+
+/* ---------- IIQ 元件 ---------- */
+.panel{background:var(--iiq-panel-bg);border:1px solid var(--iiq-border);border-radius:var(--iiq-radius);box-shadow:var(--iiq-shadow);margin-bottom:20px}
+.panel-heading{padding:10px 15px;border-bottom:1px solid var(--iiq-border);display:flex;align-items:center;gap:10px}
+.panel-heading.bg-light-lter{background:var(--iiq-light)}
+.panel-body{padding:15px}
+.panel-body.no-padder{padding:0}
+.panel-footer{padding:10px 15px;background:#fff;border-top:1px solid var(--iiq-border);display:flex;align-items:center;gap:10px}
+.btn{display:inline-block;border:1px solid transparent;border-radius:var(--iiq-radius);padding:5px 12px;font-size:13px;line-height:1.42857143;cursor:pointer;background:#fff;color:var(--iiq-text);font-family:inherit}
+.btn-white{border-color:var(--iiq-btn-border);color:var(--iiq-text);background:#fff;box-shadow:inset 0 -1px 1px rgba(0,0,0,.05)}
+.btn-info{background:var(--iiq-info);border-color:var(--iiq-info);color:#fff}
+.btn-sm{padding:3px 10px;font-size:12px}
+.btn-icon{width:30px;height:30px;padding:0;display:inline-flex;align-items:center;justify-content:center}
+.badge{display:inline-block;padding:3px 8px;font-size:12px;font-weight:700;border-radius:10px;background:var(--iiq-info);color:#fff}
+.label{display:inline;padding:.2em .6em .3em;font-size:75%;font-weight:700;line-height:1;color:#fff;text-align:center;white-space:nowrap;vertical-align:baseline;border-radius:.25em;border:1px solid transparent}
+.label-state{border:solid 1px}
+.lbl-success{background:var(--iiq-success);border-color:var(--iiq-success);color:#fff}
+.lbl-warning{background:var(--iiq-warning-bg);border-color:var(--iiq-warning);color:var(--iiq-warning)}
+.lbl-danger{background:var(--iiq-danger-bg);border-color:var(--iiq-danger);color:var(--iiq-danger)}
+.lbl-info{background:var(--iiq-info-soft);border-color:var(--iiq-info);color:var(--iiq-info)}
+.lbl-muted{background:var(--iiq-light);border-color:var(--iiq-border-strong);color:var(--iiq-muted)}
+.lbl-outline{background:#fff;border-color:var(--iiq-info);color:var(--iiq-info)}
+.alert{border-radius:var(--iiq-radius);padding:10px 15px;margin-bottom:20px;border:1px solid transparent}
+.alert-info{background:var(--iiq-info-soft);border-color:#b1e8f9;color:#0b6c90}
+.alert-success{background:#eaf6ee;border-color:#b9e0c5;color:var(--iiq-success)}
+.alert-warning{background:var(--iiq-warning-bg);border-color:#f0d79b;color:var(--iiq-warning)}
+.alert-danger{background:var(--iiq-danger-bg);border-color:#f5c2bb;color:var(--iiq-danger)}
+.alert .close{float:right;opacity:.5;cursor:pointer}
+.list-group{padding-left:0;margin-bottom:20px;border-radius:var(--iiq-radius)}
+.list-group-item{position:relative;display:block;padding:10px 15px;margin-bottom:-1px;background:#fff;border:1px solid var(--iiq-border);border-top-left-radius:var(--iiq-radius);border-top-right-radius:var(--iiq-radius)}
+.table{width:100%;max-width:100%;margin-bottom:20px;border-collapse:collapse}
+.table>thead>tr>th{vertical-align:bottom;border-bottom:2px solid var(--iiq-border-strong);padding:8px 10px;text-align:left;font-size:12px;font-weight:700;color:var(--iiq-muted);text-transform:uppercase;letter-spacing:.02em;background:var(--iiq-light)}
+.table>tbody>tr>td{padding:9px 10px;border-top:1px solid var(--iiq-border);vertical-align:top;font-size:13px}
+.table>tbody>tr:hover{background:#f7f9fc}
+.table .sortable{cursor:pointer;user-select:none}
+.table .sortable:after{content:"\2195";opacity:.35;margin-left:4px}
+.table .sortable.asc:after{content:"\2191";opacity:.9;color:var(--iiq-info)}
+.table .sortable.desc:after{content:"\2193";opacity:.9;color:var(--iiq-info)}
+table.data-table>tbody>tr>td{font-size:13px}
+
+/* ---------- 頁面細節 ---------- */
+.page-header-row{display:flex;align-items:center;gap:12px;margin-bottom:4px}
+.sp-page-header{font-weight:300;font-size:28px;color:var(--iiq-text-strong)}
+.card-list-page{padding:0}
+.ir-card{margin-bottom:16px}
+.ir-card .panel-heading{background:var(--iiq-light)}
+.ir-card-title{font-size:16px;font-weight:600;color:var(--iiq-text-strong)}
+.ir-meta{font-size:12px;color:var(--iiq-muted);margin-top:2px}
+.ir-meta b{color:var(--iiq-text);font-weight:600}
+.ir-flag{color:var(--iiq-danger);margin-right:4px}
+.ir-item{display:flex;gap:12px;padding:10px 15px;border-top:1px solid var(--iiq-border)}
+.ir-item-op{flex:0 0 130px;font-size:12px;font-weight:700;color:var(--iiq-text-strong)}
+.ir-item-body{flex:1;min-width:0}
+.ir-item-name{font-weight:600;color:var(--iiq-text-strong);font-size:13px}
+.ir-item-desc{font-size:12px;color:var(--iiq-text);margin-top:3px;line-height:1.5}
+.ir-item-desc.clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.ir-item-desc .more{color:var(--iiq-info);cursor:pointer;font-size:12px}
+.ir-status-cell{flex:0 0 210px;font-size:12px}
+.ir-status-line{display:flex;align-items:center;gap:6px;margin-top:5px}
+.ir-approver{font-size:12px;color:var(--iiq-muted)}
+.ir-approver b{color:var(--iiq-text)}
+.ir-statusbar .alert{border-radius:0;border-color:transparent !important;border-width:0;margin-bottom:0;padding:10px 15px;display:flex;align-items:center;gap:8px}
+.ir-card .statusbar{border-bottom:1px solid var(--iiq-border)}
+.ir-detail-head{background:#fff;border-bottom:1px solid var(--iiq-border-strong);padding:14px 20px;margin:-20px -20px 20px}
+.ir-detail-head .row{align-items:center}
+.ir-back{background:#fff;border:1px solid var(--iiq-btn-border);color:var(--iiq-text);border-radius:var(--iiq-radius);width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}
+.ir-title{font-size:22px;font-weight:300;color:var(--iiq-text-strong)}
+.ir-title b{font-weight:600}
+.ir-kv{list-style:none;margin:0;padding:0}
+.ir-kv li{padding:7px 0;border-bottom:1px dashed var(--iiq-border);font-size:13px;display:flex;justify-content:space-between;gap:10px}
+.ir-kv li:last-child{border-bottom:0}
+.ir-kv .k{color:var(--iiq-muted)}
+.ir-kv .v{color:var(--iiq-text-strong);font-weight:600;text-align:right}
+.ir-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.ir-toolbar input[type=text],.ir-toolbar select{height:32px;border:1px solid var(--iiq-border-strong);border-radius:var(--iiq-radius);padding:0 10px;font-size:13px;color:var(--iiq-text);background:#fff;font-family:inherit}
+.ir-toolbar input[type=text]{width:240px}
+.ir-toolbar input[type=text]::placeholder{color:var(--iiq-placeholder)}
+.ir-toolbar .spacer{flex:1}
+.ir-table-head{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.ir-table-head h4{font-weight:600}
+.ir-pager{display:flex;align-items:center;gap:6px;justify-content:flex-end;font-size:12px;color:var(--iiq-muted)}
+.ir-pager .pg{min-width:28px;height:28px;border:1px solid var(--iiq-border-strong);background:#fff;border-radius:var(--iiq-radius);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;font-size:12px;color:var(--iiq-text)}
+.ir-pager .pg.on{background:var(--iiq-info);border-color:var(--iiq-info);color:#fff;font-weight:700}
+.ir-eng-group{border:1px solid var(--iiq-border);border-radius:var(--iiq-radius);margin-bottom:12px;overflow:hidden}
+.ir-eng-head{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--iiq-light);font-size:12px;font-weight:700;color:var(--iiq-text-strong)}
+.ir-eng-head .cnt{margin-left:auto;font-weight:400;color:var(--iiq-muted)}
+.ir-chip{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--iiq-text-strong)}
+.ir-chip .dot{width:9px;height:9px;border-radius:2px;display:inline-block}
+.ir-attach{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--iiq-info);cursor:pointer}
+.ir-note{background:#fff8e1;border:1px solid #f0d79b;border-radius:var(--iiq-radius);padding:10px 14px;font-size:12px;color:var(--iiq-warning);margin-bottom:14px}
+.ir-note b{color:var(--iiq-text-strong)}
+.legend{display:none}
+body.show-notes .legend{display:block}
+body.show-notes [data-note]{outline:2px dashed #b46e00;outline-offset:2px;position:relative}
+body.show-notes [data-note]:after{content:attr(data-note);position:absolute;top:-10px;right:6px;background:#b46e00;color:#fff;font-size:10px;font-weight:700;padding:1px 6px;border-radius:8px;z-index:5}
+@media (max-width:900px){
+  .col-6,.col-4,.col-8,.col-2,.col-10{width:100%}
+  .ir-item{flex-direction:column;gap:6px}
+  .ir-status-cell{flex:none}
+}
+</style>
+</head>
+<body>
+
+<div class="sp-header">
+  <div class="sp-logo"><span class="mark"></span> IdentityIQ</div>
+  <div class="sp-global-search">
+    <input type="text" placeholder="Search IdentityIQ">
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><circle cx="7" cy="7" r="4.6" stroke="#637381" stroke-width="1.6"/><path d="M10.6 10.6L14 14" stroke="#637381" stroke-width="1.6" stroke-linecap="round"/></svg>
+  </div>
+  <div class="sp-header-right">
+    <span class="ico" title="Notifications">
+      <svg width="18" height="18" viewBox="0 0 16 16" fill="none"><path d="M8 2a4 4 0 00-4 4v2.5L2.8 10.5h10.4L12 8.5V6a4 4 0 00-4-4z" stroke="#717171" stroke-width="1.3"/><path d="M6.6 12.5a1.5 1.5 0 002.8 0" stroke="#717171" stroke-width="1.3"/></svg>
+    </span>
+    <div class="sp-user"><span class="avatar">BL</span> Bob Lee <span class="text-muted small">▾</span></div>
+  </div>
+</div>
+
+<nav class="sp-nav">
+  <a href="#">Home</a>
+  <a href="#" class="active">Access</a>
+  <a href="#">Certifications</a>
+  <a href="#">Identity</a>
+  <a href="#">Applications</a>
+  <a href="#">Risk</a>
+  <a href="#">Administration</a>
+</nav>
+
+<div class="sp-body">
+
+  <div class="proto-bar">
+    <strong style="font-weight:600">設計稿</strong>
+    <div class="seg">
+      <button id="btn-list" class="on" onclick="showView('list')">列表頁　#/requests</button>
+      <button id="btn-detail" onclick="showView('detail')">詳情頁　#/request/00008951</button>
+    </div>
+    <label><input type="checkbox" id="chk-notes" onchange="toggleNotes(this.checked)"> 顯示設計註解</label>
+  </div>
+
+  <div class="legend ir-note m-b">
+    <b>設計註解：</b>黃色虛線標示的是本次重製新增或改變的要素，相較 IdentityIQ 原版 <code>identityRequest.jsf</code>：
+    ① item 描述直接顯示　② 欄位選擇器　③ 篩選列　④ 卡片／表格檢視切換　⑤ 供應項目依引擎分組　⑥ 統一返回策略　⑦ 部分子表失敗時單獨降級。
+  </div>
+
+  <!-- ===================== 列表頁 ===================== -->
+  <section id="view-list">
+
+    <div class="panel" style="margin-bottom:16px">
+      <div class="panel-body">
+        <div class="page-header-row">
+          <h1 class="sp-page-header">Identity Requests</h1>
+          <span class="badge">128</span>
+          <span class="spacer" style="flex:1"></span>
+          <button class="btn btn-white btn-sm" title="重新整理">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><path d="M13.5 8a5.5 5.5 0 11-1.6-3.9" stroke="#717171" stroke-width="1.4"/><path d="M13.6 2.2v3.2h-3.2" stroke="#717171" stroke-width="1.4" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+
+        <div class="ir-toolbar m-t-sm" data-note="③ 篩選列（新增）">
+          <input type="text" placeholder="Search requests" value="">
+          <select><option>Status: All</option><option>Completed</option><option>Executing</option><option>Failed</option></select>
+          <select><option>Type: All</option><option>Access Request</option><option>Password Request</option></select>
+          <select><option>Priority: All</option><option>High</option><option>Normal</option></select>
+          <select><option>Sort: Created (newest)</option><option>Created (oldest)</option><option>Priority</option></select>
+          <span class="spacer"></span>
+          <button class="btn btn-white btn-sm" data-note="② 欄位選擇器（新增）">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" style="vertical-align:-2px;margin-right:4px"><rect x="1.8" y="2.5" width="4.4" height="11" stroke="#717171" stroke-width="1.2"/><rect x="9.8" y="2.5" width="4.4" height="11" stroke="#717171" stroke-width="1.2"/></svg>
+            Columns
+          </button>
+          <button class="btn btn-white btn-sm" data-note="④ 卡片／表格切換（新增）">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none" style="vertical-align:-2px;margin-right:4px"><rect x="1.8" y="2.5" width="5" height="4.6" stroke="#717171" stroke-width="1.2"/><rect x="9.2" y="2.5" width="5" height="4.6" stroke="#717171" stroke-width="1.2"/><rect x="1.8" y="8.9" width="5" height="4.6" stroke="#717171" stroke-width="1.2"/><rect x="9.2" y="8.9" width="5" height="4.6" stroke="#717171" stroke-width="1.2"/></svg>
+            Cards
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 卡片 1 -->
+    <div class="panel ir-card">
+      <div class="panel-heading bg-light-lter">
+        <div style="flex:1;min-width:0">
+          <div class="ir-card-title">
+            <span class="ir-flag" title="High priority">
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" style="vertical-align:-2px"><path d="M4 14V2.5M4 3h7l-1.6 2.6L11 8.4H4" stroke="#d42511" stroke-width="1.4" stroke-linejoin="round"/></svg>
+            </span>
+            Access Request: Alice Chen
+          </div>
+          <div class="ir-meta">
+            Requested by <b>Bob Lee</b>, 2026-12-14 09:12　|　Request ID: <b>00008951</b>　|　Priority: <b>High</b>　|　Completed: 2026-12-15
+          </div>
+        </div>
+        <button class="btn btn-white btn-sm">Details ▸</button>
+      </div>
+      <div class="statusbar">
+        <div class="alert alert-success">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6.6" stroke="#00842b" stroke-width="1.4"/><path d="M5.2 8.2l2 2 3.6-4" stroke="#00842b" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span><b>Completed</b> — All requested access was provisioned successfully.</span>
+        </div>
+      </div>
+      <div class="panel-body no-padder">
+        <div class="ir-item">
+          <div class="ir-item-op">Add Role</div>
+          <div class="ir-item-body">
+            <div class="ir-item-name">HR-Benefits ▸ Health Insurance <span class="label lbl-info" style="margin-left:4px">Role</span></div>
+            <div class="ir-item-desc" data-note="① item 描述直接顯示（新增）">
+              Grants employees access to the regional Health Insurance portal, including claims history, dependent management and reimbursement submission for the 2027 plan year.
+            </div>
+          </div>
+          <div class="ir-status-cell">
+            <div class="ir-status-line">
+              <span class="label label-state lbl-success">Completed</span>
+              <span class="ir-approver">Approved by <b>Bob Lee</b></span>
+            </div>
+            <div class="ir-status-line text-muted">Provisioned by <b>Active Directory</b> · 2026-12-14</div>
+          </div>
+        </div>
+        <div class="ir-item">
+          <div class="ir-item-op">Remove Role</div>
+          <div class="ir-item-body">
+            <div class="ir-item-name">VPN-Access ▸ GlobalProtect</div>
+            <div class="ir-item-desc">Allows remote access through the corporate GlobalProtect gateway for managed devices, including split-tunnel policies and always-on VPN.</div>
+          </div>
+          <div class="ir-status-cell">
+            <div class="ir-status-line">
+              <span class="label label-state lbl-warning">Retrying</span>
+              <span class="ir-approver">Retry 2 of 5</span>
+            </div>
+            <div class="ir-status-line text-muted">Provisioning failed · <a href="#">view error</a></div>
+          </div>
+        </div>
+      </div>
+      <div class="panel-footer">
+        <span class="text-muted small">2 items · 1 interaction</span>
+        <span style="flex:1"></span>
+        <button class="btn btn-white btn-sm">Cancel request</button>
+      </div>
+    </div>
+
+    <!-- 卡片 2 -->
+    <div class="panel ir-card">
+      <div class="panel-heading bg-light-lter">
+        <div style="flex:1;min-width:0">
+          <div class="ir-card-title">Access Request: Carol White</div>
+          <div class="ir-meta">
+            Requested by <b>Dave Wong</b>, 2026-12-13 16:40　|　Request ID: <b>00008944</b>　|　Priority: <b>Normal</b>
+          </div>
+        </div>
+        <button class="btn btn-white btn-sm">Details ▸</button>
+      </div>
+      <div class="statusbar">
+        <div class="alert alert-info">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6.6" stroke="#10a2ce" stroke-width="1.4"/><path d="M8 7.2v4M8 4.8v.9" stroke="#10a2ce" stroke-width="1.5" stroke-linecap="round"/></svg>
+          <span><b>Executing</b> — Waiting for manager approval of <b>ERP-Superuser</b>.</span>
+        </div>
+      </div>
+      <div class="panel-body no-padder">
+        <div class="ir-item">
+          <div class="ir-item-op">Add Entitlement</div>
+          <div class="ir-item-body">
+            <div class="ir-item-name">ERP-Superuser ▸ SAP Production</div>
+            <div class="ir-item-desc">Full super-user access to the SAP production instance, including posting, configuration and period-close tasks.</div>
+          </div>
+          <div class="ir-status-cell">
+            <div class="ir-status-line">
+              <span class="label label-state lbl-warning">Waiting for approval</span>
+            </div>
+            <div class="ir-status-line ir-approver"><b>Dave Wong</b> · waiting 2 days</div>
+          </div>
+        </div>
+      </div>
+      <div class="panel-footer">
+        <span class="text-muted small">1 item · 1 interaction</span>
+        <span style="flex:1"></span>
+        <button class="btn btn-white btn-sm">Cancel request</button>
+      </div>
+    </div>
+
+    <!-- 卡片 3 -->
+    <div class="panel ir-card">
+      <div class="panel-heading bg-light-lter">
+        <div style="flex:1;min-width:0">
+          <div class="ir-card-title">Password Request: Dan Ito</div>
+          <div class="ir-meta">
+            Requested by <b>Dan Ito</b>, 2026-12-12 08:05　|　Request ID: <b>00008931</b>　|　Priority: <b>Normal</b>　|　Completed: 2026-12-12
+          </div>
+        </div>
+        <button class="btn btn-white btn-sm">Details ▸</button>
+      </div>
+      <div class="statusbar">
+        <div class="alert alert-danger">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><path d="M8 2.2l6 10.6H2L8 2.2z" stroke="#d42511" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 6.2v3.2M8 11v.9" stroke="#d42511" stroke-width="1.5" stroke-linecap="round"/></svg>
+          <span><b>Failed</b> — 1 of 3 items failed to provision.</span>
+        </div>
+      </div>
+      <div class="panel-body no-padder">
+        <div class="ir-item">
+          <div class="ir-item-op">Set Password</div>
+          <div class="ir-item-body">
+            <div class="ir-item-name">AD-Account ▸ AD-Accounts (Default)</div>
+            <div class="ir-item-desc">Directory account used for corporate sign-in and self-service password operations.</div>
+          </div>
+          <div class="ir-status-cell">
+            <div class="ir-status-line"><span class="label label-state lbl-danger">Failed</span></div>
+            <div class="ir-status-line text-muted">Policy violation: password complexity</div>
+          </div>
+        </div>
+      </div>
+      <div class="panel-footer">
+        <span class="text-muted small">3 items</span>
+        <span style="flex:1"></span>
+        <button class="btn btn-white btn-sm">Cancel request</button>
+      </div>
+    </div>
+
+    <div class="ir-pager">
+      <span>1 – 3 of 128</span>
+      <span class="pg on">1</span><span class="pg">2</span><span class="pg">3</span>
+      <span class="pg">…</span><span class="pg">43</span>
+      <span class="pg">▸</span>
+      <span class="small">10 / page ▾</span>
+    </div>
+
+  </section>
+
+  <!-- ===================== 詳情頁 ===================== -->
+  <section id="view-detail" class="hidden">
+
+    <div class="ir-detail-head">
+      <div class="row">
+        <div class="col-8">
+          <div style="display:flex;align-items:center;gap:12px">
+            <span class="ir-back" title="返回" data-note="⑥ 明確的返回策略（改進）">
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><path d="M10 3L5 8l5 5" stroke="#717171" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </span>
+            <div>
+              <div class="ir-title">Access Request: <b>Alice Chen</b></div>
+              <div class="ir-meta">
+                Request ID <b>00008951</b>　|　External Ticket <b>CHG-4471</b>　|　Requested by <b>Bob Lee</b>, 2026-12-14 09:12
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="col-4 text-right">
+          <span class="label label-state lbl-success" style="font-size:13px;padding:.3em .7em">Completed</span>
+          <button class="btn btn-white btn-sm m-l-sm">Cancel request</button>
+          <button class="btn btn-white btn-sm m-l-sm">Refresh</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-body">
+        <div class="row">
+          <div class="col-6">
+            <ul class="ir-kv">
+              <li><span class="k">Request ID</span><span class="v">00008951</span></li>
+              <li><span class="k">Type</span><span class="v">Access Request</span></li>
+              <li><span class="k">Requester</span><span class="v">Bob Lee</span></li>
+              <li><span class="k">Requestee</span><span class="v">Alice Chen</span></li>
+              <li><span class="k">Status</span><span class="v">Completed</span></li>
+              <li><span class="k">Priority</span><span class="v text-danger">High</span></li>
+            </ul>
+          </div>
+          <div class="col-6">
+            <ul class="ir-kv">
+              <li><span class="k">Current step</span><span class="v">Provisioning</span></li>
+              <li><span class="k">Request date</span><span class="v">2026-12-14</span></li>
+              <li><span class="k">Completion date</span><span class="v">2026-12-15</span></li>
+              <li><span class="k">Verification date</span><span class="v">—</span></li>
+              <li><span class="k">Execution status</span><span class="v">Completed</span></li>
+              <li><span class="k">External ticket</span><span class="v">CHG-4471</span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Request items -->
+    <div class="panel">
+      <div class="panel-heading bg-light-lter">
+        <div style="flex:1"><h4>Request items</h4></div>
+        <span class="text-muted small">2 items</span>
+        <button class="btn btn-white btn-sm" data-note="② 欄位選擇器（新增）">Columns</button>
+      </div>
+      <div class="panel-body no-padder">
+        <table class="table data-table">
+          <thead>
+            <tr>
+              <th class="sortable asc">Operation</th>
+              <th class="sortable">Item</th>
+              <th class="sortable">Value</th>
+              <th class="sortable">Description</th>
+              <th class="sortable">Application</th>
+              <th class="sortable">Account</th>
+              <th class="sortable">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><span class="label lbl-info">Add</span></td>
+              <td>HR-Benefits</td>
+              <td>Health Insurance</td>
+              <td style="max-width:320px">
+                <span data-note="① 描述欄位直接顯示（新增）">Grants employees access to the regional Health Insurance portal, including claims history, dependent management and reimbursement submission for the 2027 plan year.</span>
+                <a href="#" class="small">more</a>
+              </td>
+              <td>Active Directory</td>
+              <td>—</td>
+              <td><span class="label label-state lbl-success">Completed</span></td>
+            </tr>
+            <tr>
+              <td><span class="label lbl-muted">Remove</span></td>
+              <td>VPN-Access</td>
+              <td>GlobalProtect</td>
+              <td style="max-width:320px">Allows remote access through the corporate GlobalProtect gateway for managed devices.</td>
+              <td>Active Directory</td>
+              <td>alice.chen</td>
+              <td><span class="label label-state lbl-warning">Retrying</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="panel-footer">
+        <span class="text-muted small">Showing 1–2 of 2</span>
+        <span style="flex:1"></span>
+        <span class="ir-pager"><span class="pg on">1</span></span>
+      </div>
+    </div>
+
+    <!-- Filtered items -->
+    <div class="panel">
+      <div class="panel-heading bg-light-lter">
+        <div style="flex:1"><h4>Filtered items</h4></div>
+        <span class="text-muted small">1 item removed by compilation policy</span>
+      </div>
+      <div class="panel-body no-padder">
+        <table class="table data-table">
+          <thead><tr><th>Operation</th><th>Item</th><th>Value</th><th>Reason</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><span class="label lbl-muted">Add</span></td>
+              <td>Payroll-Extra</td>
+              <td>Payroll Admin</td>
+              <td class="text-muted">Excluded by <b>Payroll Separation Policy</b></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Interactions -->
+    <div class="panel">
+      <div class="panel-heading bg-light-lter">
+        <div style="flex:1"><h4>Interactions</h4></div>
+        <span class="text-muted small">1 interaction</span>
+      </div>
+      <div class="panel-body no-padder">
+        <table class="table data-table">
+          <thead>
+            <tr><th class="sortable">Description</th><th class="sortable">Owner</th><th class="sortable">Open date</th><th class="sortable">Complete date</th><th class="sortable">Status</th><th>Comments</th><th></th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Manager approval</td>
+              <td>Bob Lee</td>
+              <td>2026-12-14</td>
+              <td>2026-12-14</td>
+              <td><span class="label label-state lbl-success">Finished</span></td>
+              <td>
+                <span class="ir-attach">
+                  <svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M3 8.5l3.2 3.2a2.6 2.6 0 003.7-3.7L5 4.1A1.8 1.8 0 002.5 6.6l4.9 4.9a1 1 0 001.4-1.4L4 5.2" stroke="#10a2ce" stroke-width="1.3" stroke-linecap="round"/></svg>
+                  2 comments
+                </span>
+              </td>
+              <td><button class="btn btn-white btn-sm">Open ▸</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Provisioning items -->
+    <div class="panel" data-note="⑤ 供應項目依引擎分組（新增）">
+      <div class="panel-heading bg-light-lter">
+        <div style="flex:1"><h4>Provisioning items</h4></div>
+        <span class="text-muted small">grouped by provisioning engine</span>
+      </div>
+      <div class="panel-body">
+        <div class="ir-eng-group">
+          <div class="ir-eng-head">
+            <span class="ir-chip"><span class="dot" style="background:#10a2ce"></span>Active Directory</span>
+            <span class="cnt">2 items</span>
+          </div>
+          <table class="table data-table" style="margin:0">
+            <thead><tr><th>Operation</th><th>Item</th><th>Value</th><th>Account</th><th>Status</th><th>Retries</th><th>Start</th><th>End</th></tr></thead>
+            <tbody>
+              <tr>
+                <td><span class="label lbl-info">Set</span></td>
+                <td>HR-Benefits</td>
+                <td>Health Insurance</td>
+                <td>alice.chen</td>
+                <td><span class="label label-state lbl-success">Finished</span></td>
+                <td>0</td>
+                <td>2026-12-14</td>
+                <td>2026-12-14</td>
+              </tr>
+              <tr>
+                <td><span class="label lbl-danger">Remove</span></td>
+                <td>VPN-Access</td>
+                <td>GlobalProtect</td>
+                <td>alice.chen</td>
+                <td><span class="label label-state lbl-warning">Failed</span></td>
+                <td>2</td>
+                <td>2026-12-14</td>
+                <td>—</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- Messages -->
+    <div class="panel">
+      <div class="panel-heading bg-light-lter">
+        <div style="flex:1"><h4>Messages</h4></div>
+      </div>
+      <div class="panel-body">
+        <div class="alert alert-warning m-b" style="margin-bottom:10px">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><path d="M8 2.2l6 10.6H2L8 2.2z" stroke="#b46e00" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 6.2v3.2M8 11v.9" stroke="#b46e00" stroke-width="1.5" stroke-linecap="round"/></svg>
+          <span>Provisioning failed for <b>VPN-Access ▸ GlobalProtect</b> — the account was locked by a concurrent policy. Retry 3 of 5 scheduled in 15 minutes.</span>
+        </div>
+        <div class="alert alert-info" style="margin-bottom:0">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="6.6" stroke="#10a2ce" stroke-width="1.4"/><path d="M8 7.2v4M8 4.8v.9" stroke="#10a2ce" stroke-width="1.5" stroke-linecap="round"/></svg>
+          <span>1 item was filtered by <b>Payroll Separation Policy</b>.</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Policy violations -->
+    <div class="panel">
+      <div class="panel-heading bg-light-lter" style="background:var(--iiq-warning-bg)">
+        <div style="flex:1">
+          <h4 style="color:var(--iiq-warning)">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" style="vertical-align:-2px;margin-right:4px"><path d="M8 2.2l6 10.6H2L8 2.2z" stroke="#b46e00" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 6.2v3.2M8 11v.9" stroke="#b46e00" stroke-width="1.5" stroke-linecap="round"/></svg>
+            Policy violations (1)
+          </h4>
+        </div>
+        <button class="btn btn-white btn-sm">View details</button>
+      </div>
+    </div>
+
+    <div class="text-center m-t">
+      <a href="#" class="small">檢視原版 Identity Request 頁面（逃生門）</a>
+    </div>
+
+  </section>
+
+</div>
+
+<script>
+function showView(v){
+  document.getElementById('view-list').classList.toggle('hidden', v!=='list');
+  document.getElementById('view-detail').classList.toggle('hidden', v!=='detail');
+  document.getElementById('btn-list').classList.toggle('on', v==='list');
+  document.getElementById('btn-detail').classList.toggle('on', v==='detail');
+  window.scrollTo(0,0);
+}
+function toggleNotes(on){ document.body.classList.toggle('show-notes', on); }
+
+/* 支援直接開啟指定視圖：?view=detail&notes=1 */
+(function(){
+  var q = new URLSearchParams(window.location.search);
+  if (q.get('notes') === '1') { document.getElementById('chk-notes').checked = true; toggleNotes(true); }
+  if (q.get('view') === 'detail') { showView('detail'); }
+  if (q.get('view') === 'list') { showView('list'); }
+})();
+</script>
+</body>
+</html>
