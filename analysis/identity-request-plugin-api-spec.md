@@ -2,7 +2,7 @@
 
 > 狀態：Draft · 2026-12-18
 > 目的：先用這 5 支 API 驗證「Identity Request 頁面的資料能不能拿得到」，驗證通過再談其他。
-> 補充：表單類 work item（Form work item）另需一組 `/ui/rest/forms/*` 端點，完整契約見 §6。
+> 補充：表單類 work item（Form work item）另需一組 `/ui/rest/forms/*` 端點，完整契約見 §6；附件、留言、角色詳情、取消、Email 提醒等原廠功能見 §7。
 
 ---
 
@@ -11,19 +11,19 @@
 | # | Method | Path | 參數 | 回應 | 對應畫面 |
 | --- | --- | --- | --- | --- | --- |
 | 1 | GET | `/ui/rest/identityRequests/{requestId}` | — | IdentityRequestDTO | 詳情基本資料 |
-| 2 | GET | `/ui/rest/identityRequests/{requestId}/items` | start, limit, sort, colKey, filters | ListResult | Request items / Filtered items |
+| 2 | GET | `/ui/rest/identityRequests/{requestId}/items` | start, limit, sort, colKey, groupBy + filter 參數（見 §1.2.4） | ListResult | Request items / Filtered items |
 | 3 | GET | `/ui/rest/identityRequests/{requestId}/interactions` | start, limit, sort | ListResult | Interactions |
 | 4 | GET | `/ui/rest/identityRequests/{requestId}/messages` | start, limit, sort | ListResult | Messages |
 | 5 | GET | `/ui/rest/identityRequests/{requestId}/changeItems` | start, limit, sort, groupBy=provisioningEngine | ListResult | Provisioning items |
 
 ### 1.1 Request items 與 Filtered items 是同一支
 
-URL 和參數完全相同，只差 `filters`：
+URL 完全相同，只差一個以 property 名命名的 query param（見 §1.2.4）：
 
-| 表格 | filters |
+| 表格 | query param |
 | --- | --- |
-| Request items | `compilationStatus ≠ Expansion` |
-| Filtered items | `compilationStatus = Filtered` |
+| Request items | `compilationStatus={"operation":"NotEquals","value":["Expansion"]}` |
+| Filtered items | `compilationStatus={"operation":"Equals","value":"Filtered"}` |
 
 ### 1.2 查詢參數
 
@@ -41,14 +41,15 @@ URL 和參數完全相同，只差 `filters`：
 | `selected` | string | 已選取的 id（批次操作） |
 | `excludedIds` | string | 排除的 id |
 | `selectAll` | string | 全選旗標 |
-| `filters` | Filter[] | 篩選條件（`property` / `operation` / `value`）。**wire 格式待實測** |
+
+**只有這 10 個。** `STANDARD_PARAMS` 常數就是這 10 個，**沒有 `filters` 這個參數**。其餘 query param 全部由 `getOtherQueryParams()` 收成 `Map<String,String>`，再交給 `ListFilterService.convertQueryParametersToFilters(map, true)` 轉成 `Filter`——filter 的實際格式見 §1.2.4。
 
 ### 1.2.1 各端點用到的參數
 
 | 端點 | 參數 |
 | --- | --- |
 | #1 `{requestId}` | 無 |
-| #2 `/items` | start, limit, sort, colKey, filters, groupBy |
+| #2 `/items` | start, limit, sort, colKey, groupBy + filter 參數（§1.2.4） |
 | #3 `/interactions` | start, limit, sort |
 | #4 `/messages` | start, limit, sort |
 | #5 `/changeItems` | start, limit, sort, groupBy |
@@ -70,6 +71,32 @@ URL 和參數完全相同，只差 `filters`：
 
 取自欄位設定的 `property`，**不是** `dataIndex`。items 表可用：`id` / `operation` / `name` / `value` / `nativeIdentity` / `application` / `instance` / `approvalState` / `provisioningState`。
 
+### 1.2.4 filter 的 wire 格式（已確認）
+
+**`filters` 不是 query param。** 每個 filter 是**一個以 property 名命名的頂層 query param**，值是 JSON 序列化的 `FilterValue`：
+
+| 表格 | query param |
+| --- | --- |
+| Request items | `compilationStatus={"operation":"NotEquals","value":["Expansion"]}` |
+| Filtered items | `compilationStatus={"operation":"Equals","value":"Filtered"}` |
+
+- 參數名 = property。值裡的 `property` 欄位可能省略（items 端點的原廠程式碼建 `FilterValue` 時就沒設），以參數名為準
+- `operation` 前端 model 16 種：`Equals` `GreaterThan` `GreaterThanOrEqual` `LessThan` `LessThanOrEqual` `NotEquals` `StartsWith` `EndsWith` `Between` `Contains` `NotContains` `Changed` `NotChanged` `Before` `After` `TodayOrBefore`；後端 enum 另有 `ChangedTo` / `ChangedFrom`
+- 值的轉換（`filterValueService.getQueryParams(filters, ["id","name"])`）：
+  - 陣列 → 逐項映射後保持陣列
+  - 物件 → 取 `id` / `name` 中第一個有定義的 key
+  - Date → `"<當日 00:00 epoch>|<當日 23:59:59.999 epoch>"`
+  - 日期區間 → `"s|e|s|e"` 四段
+- 只送出 `hasValidValue()` 為 true 的 filter
+- `ListFilterService` 另認得這些參數／前綴：`accessType` `applicationIds` `attributes` `filterAccessType` `filterEntitlement` `filterEntitlementApplication` `filterEntitlementAttribute` `filterEntitlementOwner` `filterIdentity` `filterPopulation` `filterRole` `filterRoleOwner` `filterRoleType` `identityIds` `ownerId` `ownerName` `type`
+
+可篩選屬性：
+
+| 端點 | FilterContext | property |
+| --- | --- | --- |
+| 列表 | `IdentityRequestListFilterContext` | requester / requestee / created / type / priority / status / executionStatus / completionStatus |
+| items | `IdentityRequestItemListFilterContext` | compilationStatus / approvalState |
+
 ### 1.3 回應格式
 
 兩種外殼：
@@ -84,10 +111,25 @@ URL 和參數完全相同，只差 `filters`：
 - #1 回應單一物件（IdentityRequestDTO）
 - #2～#5 回應 `{count, objects[]}`（ListResult）
 - **沒有 total 欄位**
+- `/filters` 回 `ListFilterDTO[]`（不是 ListResult），欄位見 §7.6
+- #2 的 row 實際欄位見 §1.5
 
 ### 1.4 表單類 work item 另需的端點
 
 詳情頁的 Interactions 可能是 `workItemType = Form` 的 work item，使用者要在同一頁填完表單，請求才會繼續走完。這需要另一組端點（`/ui/rest/workItems/*` + `/ui/rest/forms/*` + `/ui/rest/electronicSignature/*`），完整契約見 §6。
+
+### 1.5 item row 的實際欄位（已確認）
+
+`identityRequest/model/IdentityRequestItem.js` 從 row 建物件，實際欄位如下（**沒有 `description`**）：
+
+`id` · `applicationName` · `role` · `entitlement` · `hasManagedAttribute` · `name` · `value` · `displayableValue` · `operation` · `accountName` · `provisioningState` · `approvalState` · `approvalItemSummaries[]` · `displayableAccountName` · `provisioningEngine` · `retries` · `startDate` · `endDate` · `compilationStatus` · `instance` · `requesterComments` · `provisioningRequestId` · `attachments[]` · `attachmentConfigList[]` · `canViewAttachments` · `classificationNames`
+
+- 沒有 `description`，但 `displayableValue` / `requesterComments` / `name` / `value` 可當描述來源
+- `attachments[]` 每項是 `AttachmentFile`：`id` · `name` · `owner` · `created` · `modified` · `description`
+- `approvalItemSummaries[]` 每項是 `ApprovalItemSummary`（含 `workItemId` / `approvalItemId` / `commentCount`），留言對話框靠它（§7.2）
+- `classificationNames` 非空才顯示分類圖示；點擊走 roleDetails / managedAttributeDetails（§7.3）
+- `operation` 值：`Set` `Add` `Remove` `Revoke` `Retain` `Create` `Modify` `Delete` `Disable` `Enable` `Unlock` `Lock`
+- 顯示文字靠 `TranslateEnum` 的 message key（如 `work_item_state_finished`、`provisioning_plan_op_set`），多語系需 `GET /ui/rest/messageCatalog`（§7.7）
 
 ---
 
@@ -113,7 +155,7 @@ URL 和參數完全相同，只差 `filters`：
 | | |
 | --- | --- |
 | 要寫的 Java | 1～2 支 resource |
-| 為什麼要 | 消除瀑布式請求、補 description |
+| 為什麼要 | 消除瀑布式請求、補描述欄（item 無 `description`，需另從 roleDetails / managedAttributeDetails 取，見 §1.5、§7.3） |
 | 什麼時候做 | 等方案 A 驗證完、確定缺什麼再說 |
 
 **建議：先 A，驗證完再決定要不要 B。**
@@ -129,10 +171,10 @@ URL 和參數完全相同，只差 `filters`：
 | 探測 | 請求 |
 | --- | --- |
 | P1 | `GET /identityiq/ui/rest/identityRequests?limit=2` |
-| P2 | `GET /identityiq/ui/rest/identityRequests/filters` |
+| P2 | `GET /identityiq/ui/rest/identityRequests/filters`（記錄 `ListFilterDTO` 全部欄位，見 §7.6） |
 | P3 | `GET /identityiq/ui/rest/identityRequests/0000008951` |
 | P4 | `GET /identityiq/ui/rest/identityRequests/0000008951/items?limit=5` |
-| P5 | `GET /identityiq/ui/rest/identityRequests/0000008951/items?colKey=uiIdentityRequestItemsColumns&limit=5&sort=["{"property":"name","direction":"ASC"}"]` |
+| P5 | `GET /identityiq/ui/rest/identityRequests/0000008951/items?colKey=uiIdentityRequestItemsColumns&limit=5&sort=[{"property":"name","direction":"ASC"}]`（URL 編碼後送出） |
 | P6 | `GET /identityiq/ui/rest/identityRequests/0000008951/interactions` |
 | P7 | `GET /identityiq/ui/rest/identityRequests/0000008951/messages` |
 | P8 | `GET /identityiq/ui/rest/identityRequests/0000008951/changeItems?groupBy=provisioningEngine` |
@@ -141,15 +183,26 @@ URL 和參數完全相同，只差 `filters`：
 | P11 | `POST /identityiq/ui/rest/forms/postback`（body 帶 P10 回來的 formBeanClass / formBeanState / data） |
 | P12 | `POST /identityiq/ui/rest/forms/validate`（body 同上 + formId + button） |
 | P13 | `POST /identityiq/ui/rest/forms/dynamicAllowedValues` |
+| P14 | `GET /identityiq/ui/rest/identityRequests/0000008951/items?compilationStatus={"operation":"Equals","value":"Filtered"}` |
+| P15 | `GET /identityiq/ui/rest/attachment/{attachmentId}` |
+| P16 | `GET /identityiq/ui/rest/approvals/{approvalId}/items/{approvalItemId}/comments` |
+| P17 | `GET /identityiq/ui/rest/identityRequests/0000008951/items/{itemId}/roleDetails` |
+| P18 | `GET /identityiq/ui/rest/identityRequests/0000008951/items/{itemId}/managedAttributeDetails` |
+| P19 | `POST /identityiq/ui/rest/identityRequests/0000008951/cancel`（body `{"comments":"..."}`） |
+| P20 | `GET /identityiq/ui/rest/identityRequests/0000008951/email/{workItemId}/reminder` |
+| P21 | `POST /identityiq/ui/rest/sessionStorage`（body `{"accessRequestSortOrder":...}`） |
 
 ### 3.2 驗收點
 
 - [ ] 5 支都能用一般使用者身分打通
 - [ ] 打別人的 requestId 拿不到資料（403/404，不是 200）
-- [ ] #2 的回應欄位記錄下來（看有沒有 description）
+- [ ] #2 的 row 欄位記錄下來，確認沒有 `description` 但有 `displayableValue` / `requesterComments` / `attachments` / `approvalItemSummaries` / `classificationNames`（§1.5）
 - [ ] colKey 換成另外兩組，回應欄位會跟著變
-- [ ] filters 的實際格式確認
-- [ ] 附件、email 提醒、角色詳情這類「點擊才打」的端點本次不驗證
+- [ ] P14 確認 filter 參數生效，且省略 `property` 欄位時伺服器仍接受（§1.2.4）
+- [ ] P2 記錄 `ListFilterDTO` 的 `dataType` / `allowedOperations` / `allowedValues` / `attributes`（§7.6）
+- [ ] P15～P18 附件下載、留言、角色詳情、MA 詳情都能打通
+- [ ] P19 取消請求：非可取消狀態或無權限時回 403（`IdentityRequestCancelAuthorizer` + `LcmEnabledAuthorizer`）
+- [ ] P20 / P21 提醒信範本與排序偏好持久化可用
 - [ ] P9 回應含 `workItemType`，且能分辨 `Form` 與 `Approval`
 - [ ] P10 以 work item owner 身分成功；非 owner 得到 403（`WorkItemAuthorizer`）
 - [ ] P11 改一個欄位值後，回應的 `items` 跟著變（確認連動重算可用）
@@ -164,15 +217,16 @@ URL 和參數完全相同，只差 `filters`：
 | # | 項目 | 影響 |
 | --- | --- | --- |
 | 1 | 原廠 `/ui/rest/*` 對一般使用者的授權規則 | 決定 React 頁能不能直接呼叫 |
-| 2 | `filters` 的 wire 格式未定。已確認 `processForm` 只讀 start/limit/query/sort/dir/colKey/selected/excludedIds/selectAll 九個 key，`filters` 由另一條路徑帶入，需實測 |
-| 3 | #2 回應列的 JSON key 名（由 UIConfig 的 dataIndex/property 決定） | 影響前端欄位對接 |
-| 4 | item 有沒有 description | 決定要不要做方案 B |
-| 5 | 頁面本身要不要 CSRF header | 影響 fetch 呼叫方式 |
-| 6 | `identity` / `checkboxgroup` / `multiselect` 三種 type 是否真的會出現（原廠靠 Field 的 `xtype` 覆寫） | 決定 React 要不要補實作 |
-| 7 | `/ui/rest/forms/workItem/{id}` 的實際授權邊界（`WorkItemAuthorizer`） | 決定詳情頁能不能直接內嵌表單 |
-| 8 | `formBeanState` 送出時是否需要 CSRF header | 影響 POST 呼叫方式 |
-| 9 | `allowedValues` 的實際 JSON 形狀 | 影響選項渲染 |
-| 10 | 是否啟用 SAML 電子簽章 | 決定要不要做跳轉原廠頁的 fallback |
+| 2 | #2 回應列的 JSON key 名（由 UIConfig 的 dataIndex/property 決定） | 影響前端欄位對接 |
+| 3 | 頁面本身要不要 CSRF header | 影響 fetch 呼叫方式 |
+| 4 | `identity` / `checkboxgroup` / `multiselect` 三種 type 是否真的會出現（原廠靠 Field 的 `xtype` 覆寫） | 決定 React 要不要補實作 |
+| 5 | `/ui/rest/forms/workItem/{id}` 的實際授權邊界（`WorkItemAuthorizer`） | 決定詳情頁能不能直接內嵌表單 |
+| 6 | `formBeanState` 送出時是否需要 CSRF header | 影響 POST 呼叫方式 |
+| 7 | `allowedValues` 的實際 JSON 形狀 | 影響選項渲染 |
+| 8 | 是否啟用 SAML 電子簽章 | 決定要不要做跳轉原廠頁的 fallback |
+| 9 | filter 值省略 `property` 欄位時，伺服器是否仍接受 | 影響 filter 參數組法（§1.2.4） |
+| 10 | `/rest/attachment` 上傳是否需要 CSRF header、`attachmentContext` 格式為何 | 決定附件上傳要不要做（詳情頁原廠為唯讀） |
+| 11 | `canViewAttachments = false` 時 API 層是否也擋 | 決定附件按鈕的 gating |
 
 ---
 
@@ -282,6 +336,102 @@ URL 和參數完全相同，只差 `filters`：
 
 ---
 
+## 7. 其他原廠功能的端點（附件 / 留言 / 詳情對話框 / 取消 / 提醒）
+
+原廠詳情頁還有幾組功能，全部有現成端點，React 可直接重做。
+
+### 7.1 附件（唯讀檢視）
+
+資料來自 item row 的 `attachments[]` / `attachmentConfigList[]` / `canViewAttachments`；原廠呼叫 `openAttachmentOverlay(..., true)`，即**唯讀**。
+
+| 用途 | Method | Path | 備註 |
+| --- | --- | --- | --- |
+| 下載 | GET | `/ui/rest/attachment/{id}` | arraybuffer |
+| 上傳 | POST | `/rest/attachment` | multipart：`file` + `attachmentContext`（JSON） |
+| 刪除 | DELETE | `/rest/attachment/{id}` | |
+| 改描述 | PATCH | `/rest/attachment/{id}` | body `{description}` |
+| 匯出 | GET | `/ui/rest/export/attachment` | |
+| 設定 | GET | `/ui/rest/configuration/uiconfig/accessRequest/attachment` | |
+
+### 7.2 審批項目留言
+
+從請求詳情頁的 item 列就能開（`approvalCommentService.openCommentDialog(workItemId, approvalItemId, ...)`）。
+
+| 用途 | Method | Path | Body |
+| --- | --- | --- | --- |
+| 讀留言 | GET | `/ui/rest/approvals/{approvalId}/items/{approvalItemId}/comments` | — |
+| 新增留言 | POST | `/ui/rest/approvals/{approvalId}/items/{approvalItemId}/comments` | `{comment}` |
+| work item 層級 | GET / POST | `/ui/rest/approvals/{approvalId}/comments` | `{comment}` |
+
+- `approvalId` / `approvalItemId` 來自 item row 的 `approvalItemSummaries[]`
+- `commentsRequiredOnApprovalDecision` 旗標會強制留言
+
+### 7.3 角色 / Managed Attribute 詳情對話框
+
+| Method | Path | 用途 |
+| --- | --- | --- |
+| GET | `/ui/rest/identityRequests/{requestId}/items/{itemId}/roleDetails` | 角色詳情 |
+| GET | `.../roleDetails/{subRoleId}/hierarchy` | 角色階層 |
+| GET | `.../roleDetails/{managedAttributeId}/managedAttributeDetails` | 角色內的 MA 詳情 |
+| GET | `.../roleDetails/simpleEntitlements` | 簡單權限 |
+| — | `.../roleDetails/classifications` | 分類 |
+| GET | `/ui/rest/identityRequests/{requestId}/items/{itemId}/managedAttributeDetails` | MA 詳情 |
+| — | `.../managedAttributeDetails/access` | 誰有這個權限 |
+| — | `.../managedAttributeDetails/members` | 成員 |
+| — | `.../managedAttributeDetails/inheritance` | 繼承 |
+| — | `.../managedAttributeDetails/classifications` | 分類 |
+| — | `.../managedAttributeDetails/roles` | 關聯角色 |
+| GET | `.../managedAttributeDetails/cam/group` | CAM 群組 |
+| GET | `.../managedAttributeDetails/cam/scope?uri=` | CAM scope |
+| — | `.../managedAttributeDetails/cam/service?serviceType=&scopeUri=&limit=&token=` | CAM 服務 |
+
+- 觸發條件：item row 的 `role` / `entitlement` / `hasManagedAttribute` / `classificationNames`
+- 分類圖示點擊時帶 `{activeTab: Classifications, includeClassifications: true}`
+- **`GET .../items/{itemId}` 本身不存在**——`IdentityRequestItemResource` 只有上面兩個子 resource，沒有自己的 `@GET`
+
+### 7.4 取消請求
+
+`POST /ui/rest/identityRequests/{requestId}/cancel`，body **`{comments}`**，回 `RequestResult`。
+
+授權器：`IdentityRequestCancelAuthorizer` + `LcmEnabledAuthorizer`。列表卡片與詳情頁都有取消對話框。
+
+### 7.5 Email 提醒
+
+| Method | Path | Body / 回應 |
+| --- | --- | --- |
+| GET | `/ui/rest/identityRequests/{requestId}/email/{workItemId}/reminder` | `EmailTemplateDTO` |
+| POST | `.../reminder/send` | `{emailTemplate}` |
+
+按鈕顯示條件含 `isWorkItemArchived`。
+
+### 7.6 Filter 定義（驅動 filter UI）
+
+`GET /ui/rest/identityRequests/filters` 回 `ListFilterDTO[]`（不是 ListResult）：
+
+`property` · `label` · `multiValued` · `dataType` · `allowedValues[]`（`{displayName, id}`）· `standard` · `isDefault` · `attributes`（含 `ATTR_SUGGEST_*` 系列）· `allowedOperations[]` · `additional` · `editable`
+
+`dataType` 13 種：`String` `Number` `Boolean` `Date` `DateRange` `Identity` `Application` `Attribute` `AttributeValue` `SourceApplication` `SourceAttribute` `Column` `Object`
+
+→ React 的 filter UI 可完全由 `/filters` 驅動，不需自己硬寫 9 個 filter 定義。
+
+### 7.7 其他
+
+| 用途 | Method | Path |
+| --- | --- | --- |
+| 排序偏好持久化 | POST / GET | `/ui/rest/sessionStorage`（key `accessRequestSortOrder`） |
+| 多語系訊息 | GET | `/ui/rest/messageCatalog` |
+| 欄位設定 | GET | `/ui/rest/configuration/uiconfig/entries?key=` |
+
+### 7.8 授權器（gating 依據）
+
+| 端點 | 授權器 |
+| --- | --- |
+| `/items` | `IdentityRequestAccessAuthorizer` |
+| `/cancel` | `IdentityRequestCancelAuthorizer` + `LcmEnabledAuthorizer` |
+| `/forms/workItem/{id}` | `WorkItemAuthorizer` |
+
+---
+
 ## 附錄：原廠完整端點（參考，本次不全部用）
 
 | Method | Path | 用途 | 本次 |
@@ -291,18 +441,38 @@ URL 和參數完全相同，只差 `filters`：
 | GET | identityRequests/suggest | 搜尋建議 | ✗ |
 | GET | identityRequests/{requestId} | 詳情 | ✓ |
 | GET | identityRequests/{requestId}/items | items 表 | ✓ |
-| GET | identityRequests/{requestId}/items/{itemId} | item 細節 | ✗ |
-| GET | identityRequests/{requestId}/items/{itemId}/managedAttributeDetails | 描述 | ✗ |
-| GET | identityRequests/{requestId}/items/{itemId}/roleDetails | 角色詳情 | ✗ |
-| GET | identityRequests/{requestId}/items/{itemId}/roleDetails/{roleId}/hierarchy | 角色階層 | ✗ |
+| GET | identityRequests/{requestId}/items/{itemId}/managedAttributeDetails | MA 詳情 | ✓ §7.3 |
+| GET | identityRequests/{requestId}/items/{itemId}/roleDetails | 角色詳情 | ✓ §7.3 |
+| GET | identityRequests/{requestId}/items/{itemId}/roleDetails/{subRoleId}/hierarchy | 角色階層 | ✓ §7.3 |
+| GET | identityRequests/{requestId}/items/{itemId}/roleDetails/{managedAttributeId}/managedAttributeDetails | 角色內 MA | ✓ §7.3 |
+| GET | identityRequests/{requestId}/items/{itemId}/roleDetails/simpleEntitlements | 簡單權限 | ✓ §7.3 |
+| — | identityRequests/{requestId}/items/{itemId}/roleDetails/classifications | 角色分類 | ✓ §7.3 |
+| — | identityRequests/{requestId}/items/{itemId}/managedAttributeDetails/access | 誰有這個權限 | ✓ §7.3 |
+| — | identityRequests/{requestId}/items/{itemId}/managedAttributeDetails/members | 成員 | ✓ §7.3 |
+| — | identityRequests/{requestId}/items/{itemId}/managedAttributeDetails/inheritance | 繼承 | ✓ §7.3 |
+| — | identityRequests/{requestId}/items/{itemId}/managedAttributeDetails/classifications | MA 分類 | ✓ §7.3 |
+| — | identityRequests/{requestId}/items/{itemId}/managedAttributeDetails/roles | 關聯角色 | ✓ §7.3 |
+| GET | identityRequests/{requestId}/items/{itemId}/managedAttributeDetails/cam/group | CAM 群組 | ✓ §7.3 |
+| GET | identityRequests/{requestId}/items/{itemId}/managedAttributeDetails/cam/scope?uri= | CAM scope | ✓ §7.3 |
+| — | identityRequests/{requestId}/items/{itemId}/managedAttributeDetails/cam/service | CAM 服務 | ✓ §7.3 |
 | GET | identityRequests/{requestId}/changeItems | provisioning items | ✓ |
 | GET | identityRequests/{requestId}/interactions | 審批紀錄 | ✓ |
 | GET | identityRequests/{requestId}/messages | 訊息 | ✓ |
-| POST | identityRequests/{requestId}/cancel | 取消 | ✗ |
-| GET | identityRequests/{requestId}/email/{workItemId}/reminder | 提醒信範本 | ✗ |
-| POST | identityRequests/{requestId}/email/{workItemId}/reminder/send | 寄出提醒 | ✗ |
-| GET | messageCatalog | i18n | ✗ |
-| GET | configuration/uiconfig/entries?key= | 欄位設定 | ✗ |
+| POST | identityRequests/{requestId}/cancel | 取消（body `{comments}`） | ✓ §7.4 |
+| GET | identityRequests/{requestId}/email/{workItemId}/reminder | 提醒信範本 | ✓ §7.5 |
+| POST | identityRequests/{requestId}/email/{workItemId}/reminder/send | 寄出提醒（body `{emailTemplate}`） | ✓ §7.5 |
+| GET | identityRequests/filters | filter 定義（ListFilterDTO） | ✓ §7.6 |
+| GET | messageCatalog | i18n | ✓ §7.7 |
+| GET | configuration/uiconfig/entries?key= | 欄位設定 | ✓ §7.7 |
+| POST / GET | sessionStorage | 排序偏好持久化 | ✓ §7.7 |
+| GET | attachment/{id} | 附件下載 | ✓ §7.1 |
+| POST | /rest/attachment | 附件上傳 | △ §7.1 |
+| DELETE | /rest/attachment/{id} | 附件刪除 | △ §7.1 |
+| PATCH | /rest/attachment/{id} | 改附件描述 | △ §7.1 |
+| GET | export/attachment | 附件匯出 | △ §7.1 |
+| GET | configuration/uiconfig/accessRequest/attachment | 附件設定 | ✓ §7.1 |
+| GET / POST | approvals/{approvalId}/items/{approvalItemId}/comments | 審批項目留言 | ✓ §7.2 |
+| GET / POST | approvals/{approvalId}/comments | work item 留言 | ✓ §7.2 |
 | GET | workItems/{workItemId} | work item 詳情 / 判斷型別 | ✓ 表單 |
 | GET | forms/workItem/{workItemId} | 表單定義 + 目前值 | ✓ 表單 |
 | POST | forms/postback | 欄位連動重算 | ✓ 表單 |

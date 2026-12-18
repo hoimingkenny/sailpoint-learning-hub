@@ -41,6 +41,10 @@
   - [ ] 一筆含 policy violations
   - [ ] 一筆密碼類請求（用 `uiIdentityRequestItemsPasswordColumns`）
   - [ ] 一筆身份類請求（用 `uiIdentityRequestItemsIdentityColumns`）
+  - [ ] 一筆含附件的 item（`attachments[]` 非空、`canViewAttachments = true`）
+  - [ ] 一筆含 `classificationNames` 的 item（測分類圖示與詳情對話框）
+  - [ ] 一筆含 `approvalItemSummaries` 的 item（測留言對話框）
+  - [ ] 一筆可取消的請求（測 `POST /cancel`）
 - [ ] 已確認是否啟用 SAML 電子簽章（決定 L2.3 的簽章驗收範圍）
 - [ ] 已確認測試環境是否會出現 `forceClassicApprovalUI = true`
 
@@ -55,12 +59,15 @@
 | # | 檢查 | 預期 |
 | --- | --- | --- |
 | 1 | `GET /ui/rest/identityRequests?limit=2` | 200，`{count, objects[]}` |
-| 2 | `GET /ui/rest/identityRequests/filters` | 200，回傳 9 個 filter（由 `getFilterDefinition()` 從 enum 產生） |
+| 2 | `GET /ui/rest/identityRequests/filters` | 200，回 `ListFilterDTO[]`（不是 ListResult）；記錄 `property` / `label` / `multiValued` / `dataType` / `allowedValues` / `allowedOperations` / `attributes` / `standard` / `isDefault` / `additional` / `editable`（spec §7.6） |
 | 3 | `GET /ui/rest/identityRequests/suggest?query=...` | 200 |
 | 4 | `sort=[{"property":"name","direction":"ASC"}]` | 200，順序正確；`direction` 小寫時的行為要記錄 |
 | 5 | `limit=99999` | 被 `WebUtil.getResultLimit()` 截斷，記錄實際上限 |
-| 6 | 11 個 `@QueryParam` 逐一試（start / limit / query / sort / dir / colKey / groupBy / selected / excludedIds / selectAll / filters） | 記錄哪些有效、哪些被忽略 |
+| 6 | 10 個 `@QueryParam` 逐一試（start / limit / query / sort / dir / colKey / groupBy / selected / excludedIds / selectAll） | 記錄哪些有效、哪些被忽略；**沒有 `filters` 參數**（spec §1.2） |
 | 7 | `colKey=uiIdentityRequestCardColumns` | 200，欄位與其他 colKey 不同 |
+| 8 | `GET ...?compilationStatus={"operation":"Equals","value":"Filtered"}` | 200，只回 Filtered；確認省略 `property` 欄位仍被接受（spec §1.2.4） |
+| 9 | `GET ...?compilationStatus={"operation":"NotEquals","value":["Expansion"]}` | 200，不含 Expansion |
+| 10 | `POST /ui/rest/sessionStorage`（`accessRequestSortOrder`） | 200；`GET` 讀回一致 |
 
 ### 2.2 詳情 5 支
 
@@ -68,14 +75,14 @@
 | --- | --- | --- |
 | 1 | `GET /ui/rest/identityRequests/{id}` | 200，IdentityRequestDTO 18 個欄位齊全 |
 | 2 | `GET .../items` | 200；`colKey` 換三組，欄位跟著變 |
-| 3 | `GET .../items` + `filters = compilationStatus = Filtered` | 200，只回 Filtered |
-| 4 | `GET .../items` + `filters = compilationStatus ≠ Expansion` | 200，不含 Expansion |
+| 3 | `GET .../items?compilationStatus={"operation":"Equals","value":"Filtered"}` | 200，只回 Filtered |
+| 4 | `GET .../items?compilationStatus={"operation":"NotEquals","value":["Expansion"]}` | 200，不含 Expansion |
 | 5 | `GET .../interactions` | 200；每列含 `workItemId` 與 `hasWorkItemAccess` |
 | 6 | `GET .../messages` | 200；只有 `type` 與 `messageOrKey` 兩欄 |
 | 7 | `GET .../changeItems?groupBy=provisioningEngine` | 200；預設每頁 5 筆 |
-| 8 | `filters` 的 wire 格式 | 記錄實際序列化樣子（`property` / `operation` / `value`） |
+| 8 | filter 參數格式（spec §1.2.4） | 參數名 = property、值 = `FilterValue` JSON；確認 `property` 欄位省略時仍可用 |
 | 9 | items 回應列的 JSON key | 記錄 `dataIndex` 與 `property` 誰勝出 |
-| 10 | item 有沒有 `description` | 有 → 方案 A 足夠；沒有 → 評估方案 B |
+| 10 | item row 欄位（spec §1.5） | 確認**沒有** `description`，但有 `displayableValue` / `requesterComments` / `attachments` / `attachmentConfigList` / `canViewAttachments` / `approvalItemSummaries` / `classificationNames` |
 
 ### 2.3 表單 12 支
 
@@ -96,6 +103,23 @@
 | 13 | `esigMeaning` 是否為空 | 空 → 不需簽章流程；非空 → 走 L2.3 簽章驗收 |
 | 14 | POST 是否需要 CSRF header | 記錄不帶 header 的結果 |
 
+### 2.4 其他原廠功能端點（spec §7）
+
+| # | 檢查 | 預期 |
+| --- | --- | --- |
+| 1 | `GET /ui/rest/attachment/{id}` | 200，arraybuffer；`canViewAttachments = false` 時應被擋 |
+| 2 | `GET /ui/rest/approvals/{approvalId}/items/{approvalItemId}/comments` | 200；id 來自 item row 的 `approvalItemSummaries[]` |
+| 3 | `POST .../comments` body `{comment}` | 200；留言數 +1 |
+| 4 | `GET .../items/{itemId}/roleDetails` | 200，RoleDetail；`item.role` 為 true 才有 |
+| 5 | `GET .../items/{itemId}/roleDetails/{subRoleId}/hierarchy` | 200 |
+| 6 | `GET .../items/{itemId}/managedAttributeDetails` | 200；`item.entitlement` / `hasManagedAttribute` 為 true 才有 |
+| 7 | `GET .../items/{itemId}` | **404 / 405**（此端點不存在，spec §7.3） |
+| 8 | `POST /ui/rest/identityRequests/{id}/cancel` body `{comments}` | 可取消時 200（`RequestResult`）；否則 403 |
+| 9 | `GET .../email/{workItemId}/reminder` | 200，`EmailTemplateDTO` |
+| 10 | `POST .../reminder/send` body `{emailTemplate}` | 200 |
+| 11 | `GET /ui/rest/messageCatalog` | 200；enum message key 都查得到 |
+| 12 | `GET /ui/rest/configuration/uiconfig/entries?key=uiIdentityRequestItemsColumns` | 200 |
+
 ---
 
 ## 3. L2 頁面行為驗收
@@ -103,7 +127,10 @@
 ### 3.1 列表頁
 
 - [ ] 列表、筆數、分頁正確；換頁不重複、不漏筆
+- [ ] filter UI 完全由 `/filters` 驅動（`dataType` / `allowedOperations` / `allowedValues` / suggest `attributes`），不硬寫 filter 定義
+- [ ] filter 參數以 property 名命名送出，值為 `FilterValue` JSON（spec §1.2.4）
 - [ ] 9 個 filter 都能套用，結果與原廠頁一致
+- [ ] 排序偏好寫入 `/ui/rest/sessionStorage`，重整後保留
 - [ ] 關鍵字搜尋與 suggest 正常
 - [ ] 排序：每個可排序欄位，正向 / 反向都正確
 - [ ] 狀態值顯示為人看得懂的文字，不是原始列舉字串
@@ -120,7 +147,8 @@
 - [ ] Interactions 顯示審批紀錄；`hasWorkItemAccess = false` 時「開啟」按鈕 disabled（不是隱藏）
 - [ ] Messages 只顯示 `type` 與 `messageOrKey`；已解析文字或待翻譯 key 都要正確處理
 - [ ] Policy violations 資料來自 #1 的 `policyViolations[]`
-- [ ] 畫面沒有出現空的 Description 欄（DTO 無此欄位）
+- [ ] 畫面沒有出現空的 Description 欄（item row 無 `description`，改用 `displayableValue` / `requesterComments`）
+- [ ] item 的附件數量、操作細節、狀態標籤與原廠一致
 
 ### 3.3 表單類 work item
 
@@ -149,6 +177,17 @@
 - [ ] `IdentityRequestItem`：`isApproved` / `isCanceled` / `isDenied`（Rejected｜Expired｜Returned）/ `isFailed` / `isComplete` / `isUnverifiable` / `isProvisioning`（Commited｜Retry）/ `isProvisioningPending`（未設定或 Pending）
 - [ ] `IdentityRequest`：`isCanceled`（Terminated）/ `isComplete`（Completed）/ `isSuccess` / `isFailure` / `isPartialSuccess`（Incomplete）/ `isExecuting`
 - [ ] 每個列舉值都有對應顯示文字，沒有漏網的 raw string
+
+### 3.5 其他功能（附件 / 留言 / 詳情對話框 / 取消 / 提醒）
+
+- [ ] 附件：`canViewAttachments = true` 才顯示；唯讀檢視（不可上傳 / 刪除）；下載走 `GET /ui/rest/attachment/{id}`
+- [ ] 留言：從 item 列開啟對話框，讀取與新增都成功；`commentsRequiredOnApprovalDecision` 為 true 時強制留言
+- [ ] 角色詳情：`item.role` 為 true 時可開；階層展開正常
+- [ ] MA 詳情：`item.entitlement` / `hasManagedAttribute` 為 true 時可開
+- [ ] 分類圖示：`classificationNames` 非空才顯示；點擊帶 `activeTab: Classifications`
+- [ ] 取消請求：對話框可輸入 `comments`；成功後請求狀態變為 Terminated；不可取消時按鈕不顯示或 disabled
+- [ ] Email 提醒：範本載入、編輯、寄出成功；`isWorkItemArchived` 時不顯示按鈕
+- [ ] 多語系：enum 顯示文字走 `messageCatalog`，沒有漏網的 raw string
 
 ---
 
@@ -205,10 +244,9 @@
 
 ## 8. 明確不驗收
 
-- 附件上傳 / 下載
-- email 提醒（`/{requestId}/email/{workItemId}/reminder`）
-- 角色詳情 / 角色階層 / managed attribute 詳情對話框
-- 取消請求（`POST /{requestId}/cancel`）
+- 附件**上傳 / 刪除 / 改描述**（詳情頁原廠為唯讀；端點見 spec §7.1）
+- 附件匯出（`GET /ui/rest/export/attachment`）
+- CAM 相關子資源（`cam/group`、`cam/scope`、`cam/service`）
 - 列表頁批次選取（`selected` / `excludedIds` / `selectAll`）
 - 憑證（certification）相關流程
 - 行動版適配
@@ -231,6 +269,7 @@
 | 1 | 是否啟用 SAML 電子簽章 | 決定 L2.3 簽章驗收範圍 |
 | 2 | `forceClassicApprovalUI` 是否會出現 | 決定 fallback 驗收項目 |
 | 3 | `identity` / `checkboxgroup` / `multiselect` 是否出現 | 決定要不要補實作 |
-| 4 | item 有沒有 `description` | 決定要不要做方案 B |
-| 5 | `<snippets>` 內部元素名 | 決定導向機制怎麼寫 |
-| 6 | 效能門檻的具體數字 | 目前只記錄不判定 |
+| 4 | filter 值省略 `property` 欄位時伺服器是否接受 | 決定 filter 參數組法 |
+| 5 | `/rest/attachment` 上傳是否需要 CSRF header、`attachmentContext` 格式 | 決定附件上傳要不要做 |
+| 6 | `<snippets>` 內部元素名 | 決定導向機制怎麼寫 |
+| 7 | 效能門檻的具體數字 | 目前只記錄不判定 |
