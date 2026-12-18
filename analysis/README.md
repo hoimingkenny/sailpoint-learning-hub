@@ -9,6 +9,7 @@
 | `identity-request-plugin-api-spec.md` | API 契約（詳情 5 支、filter wire 格式、表單 12 支、其他原廠端點）、**§2 混合方案決策與 plugin 端點規則**、manifest | **權威** |
 | `identity-request-expected-behaviour.md` | 原廠授權分布、5 種角色、17 列預期行為矩陣、驗證方式 | **權威** |
 | `identity-request-plugin-acceptance.md` | 七層驗收（L0 環境 → L6 效能），含 §2.5 plugin 端點驗收 | **權威** |
+| `identity-request-plugin-endpoint-implementation-plan.md` | plugin 端點實作與測試計畫：已驗證事實、端點契約、4 個 spike、程式骨架、測試順序、風險與待驗清單 | 現行 |
 
 ## 2. 溝通用
 
