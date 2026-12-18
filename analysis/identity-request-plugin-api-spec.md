@@ -1,7 +1,8 @@
 # Identity Request Plugin — API 規格（簡化版）
 
-> 狀態：Draft · 2026-12-17
+> 狀態：Draft · 2026-12-18
 > 目的：先用這 5 支 API 驗證「Identity Request 頁面的資料能不能拿得到」，驗證通過再談其他。
+> 補充：表單類 work item（Form work item）另需一組 `/ui/rest/forms/*` 端點，完整契約見 §6。
 
 ---
 
@@ -84,11 +85,15 @@ URL 和參數完全相同，只差 `filters`：
 - #2～#5 回應 `{count, objects[]}`（ListResult）
 - **沒有 total 欄位**
 
+### 1.4 表單類 work item 另需的端點
+
+詳情頁的 Interactions 可能是 `workItemType = Form` 的 work item，使用者要在同一頁填完表單，請求才會繼續走完。這需要另一組端點（`/ui/rest/workItems/*` + `/ui/rest/forms/*` + `/ui/rest/electronicSignature/*`），完整契約見 §6。
+
 ---
 
 ## 2. 重點：這 5 支**就是原廠端點**，可以先用原生的
 
-這 5 個 path 與 IIQ 9.0 既有端點完全一致（已用 javap 讀過 `@Path` 註解確認）。所以有兩種做法：
+這 5 個 path 與 IIQ 9.0 既有端點完全一致（已用 javap 讀過 `@Path` 註解確認）。表單端點同理（見 §6.8）。所以有兩種做法：
 
 ### 方案 A — 前端直接打原廠端點（建議先做這個）
 
@@ -131,6 +136,11 @@ URL 和參數完全相同，只差 `filters`：
 | P6 | `GET /identityiq/ui/rest/identityRequests/0000008951/interactions` |
 | P7 | `GET /identityiq/ui/rest/identityRequests/0000008951/messages` |
 | P8 | `GET /identityiq/ui/rest/identityRequests/0000008951/changeItems?groupBy=provisioningEngine` |
+| P9 | `GET /identityiq/ui/rest/workItems/{workItemId}` |
+| P10 | `GET /identityiq/ui/rest/forms/workItem/{workItemId}` |
+| P11 | `POST /identityiq/ui/rest/forms/postback`（body 帶 P10 回來的 formBeanClass / formBeanState / data） |
+| P12 | `POST /identityiq/ui/rest/forms/validate`（body 同上 + formId + button） |
+| P13 | `POST /identityiq/ui/rest/forms/dynamicAllowedValues` |
 
 ### 3.2 驗收點
 
@@ -140,6 +150,12 @@ URL 和參數完全相同，只差 `filters`：
 - [ ] colKey 換成另外兩組，回應欄位會跟著變
 - [ ] filters 的實際格式確認
 - [ ] 附件、email 提醒、角色詳情這類「點擊才打」的端點本次不驗證
+- [ ] P9 回應含 `workItemType`，且能分辨 `Form` 與 `Approval`
+- [ ] P10 以 work item owner 身分成功；非 owner 得到 403（`WorkItemAuthorizer`）
+- [ ] P11 改一個欄位值後，回應的 `items` 跟著變（確認連動重算可用）
+- [ ] P12 / P13 的 400 錯誤格式確認（預期 `{items:{name:msg}}`）
+- [ ] `allowedValues` 的實際 JSON 形狀確認
+- [ ] `esigMeaning` 是否為空（決定要不要做電子簽章流程）
 
 ---
 
@@ -152,6 +168,11 @@ URL 和參數完全相同，只差 `filters`：
 | 3 | #2 回應列的 JSON key 名（由 UIConfig 的 dataIndex/property 決定） | 影響前端欄位對接 |
 | 4 | item 有沒有 description | 決定要不要做方案 B |
 | 5 | 頁面本身要不要 CSRF header | 影響 fetch 呼叫方式 |
+| 6 | `identity` / `checkboxgroup` / `multiselect` 三種 type 是否真的會出現（原廠靠 Field 的 `xtype` 覆寫） | 決定 React 要不要補實作 |
+| 7 | `/ui/rest/forms/workItem/{id}` 的實際授權邊界（`WorkItemAuthorizer`） | 決定詳情頁能不能直接內嵌表單 |
+| 8 | `formBeanState` 送出時是否需要 CSRF header | 影響 POST 呼叫方式 |
+| 9 | `allowedValues` 的實際 JSON 形狀 | 影響選項渲染 |
+| 10 | 是否啟用 SAML 電子簽章 | 決定要不要做跳轉原廠頁的 fallback |
 
 ---
 
@@ -167,6 +188,97 @@ URL 和參數完全相同，只差 `filters`：
 | `minSystemVersion` | 9.0 |
 
 > `<snippets>` 內部的元素名尚未實例驗證（jar 內無 DTD）。
+
+---
+
+## 6. 表單類 work item（Form work item）
+
+詳情頁的 Interactions 可能是 `workItemType = Form` 的 work item，使用者要在同一頁填表單才能讓請求繼續走完。這一組端點讓 React 頁可以自己渲染表單，不需導向原廠頁。
+
+### 6.1 原廠就是這樣做的（可重做的依據）
+
+| 依據 | 內容 |
+| --- | --- |
+| 常數 | `common/form/FormModule.js`：`FORMS_BASE_URL = "/ui/rest/forms/"`、`FORM_BASE_URL = "/rest/form/"` |
+| 取得表單 | `WorkItemFormCtrl` → `formService.getWorkItemForm(workItem)` → `GET /ui/rest/forms/workItem/{id}` → `{config, data}` |
+| 渲染 | `FormWorkItemRegistrar` 註冊 `FORM_WORKITEM_TEMPLATE` = `<sp-work-item-form>`，純 Angular template，無 JSF |
+| 型別支援 | `WorkItemService.isSupportedWorkItemType()` = `Approval` / `ViolationReview` / `Form` |
+| 伺服器端 | `sailpoint.rest.ui.form.FormResource`（`@Path("forms")`）回 `sailpoint.service.form.renderer.FormDTO` |
+| 連動重算 | `POST /ui/rest/forms/postback` → `new FormOptions(map)` → `FormService.refresh()` → 回傳整份重算後的 FormDTO |
+| JSF 只在 | `workitem/workItemForm.xhtml` 僅在 `forceClassicApprovalUI = true` 時使用 |
+
+### 6.2 需要的端點
+
+| # | Method | Path | Body | 回應 | 用途 |
+| --- | --- | --- | --- | --- | --- |
+| F1 | GET | `/ui/rest/workItems/{workItemId}` | — | WorkItemDTO | 判斷 `workItemType` 是否為 `Form`（`ApprovalSummaryDTO` 沒有 type 欄位） |
+| F2 | GET | `/ui/rest/forms/workItem/{workItemId}` | — | FormDTO | 取得表單定義 + 目前值 |
+| F3 | POST | `/ui/rest/forms/postback` | `{formBeanClass, formBeanState, data, button}` | FormDTO | 欄位連動重算（整份重算） |
+| F4 | POST | `/ui/rest/forms/validate` | `{formBeanClass, formBeanState, data, formId, button}` | 200 / 400 `{items:{name:msg}}` | 只驗證（wizard 下一步） |
+| F5 | POST | `/ui/rest/forms/submit` | `{formBeanClass, formBeanState, data, formId, button, electronicSignature}` | WorkItemResult | 送出並完成 work item |
+| F6 | POST | `/ui/rest/forms/dynamicAllowedValues` | `{fieldName, formBeanClass, formBeanState, data, formId, query, start, limit, filterString}` | ListResult | `dynamic = true` 欄位的選項 |
+| F7 | POST | `/ui/rest/forms/suggest/object/{suggestClass}` | `{query, start, limit, filterString, extraParams:{context, suggestId}, fieldName, formBeanClass, formBeanState, data, formId}` | ListResult | `suggest` 欄位 |
+| F8 | POST | `/ui/rest/forms/suggest/column/{class}/{column}` | 同 F7 | ListResult | 欄位建議 |
+| F9 | POST | `/ui/rest/electronicSignature/check` | `{signaturePassword, signatureAccountId}` | — | 密碼式電子簽章驗證 |
+| F10 | GET | `/ui/rest/electronicSignature/samlAuth` | — | `{samlEnabled}` | 是否啟用 SAML 簽章 |
+| F11 | POST | `/ui/rest/electronicSignature/esigSamlInfo` | — | esigSamlInfo | SAML 簽章資訊 |
+| F12 | POST | `/ui/rest/electronicSignature/forceAuth` | `{samlRedirect, samlApprovalId}` | — | SAML 強制重新驗證 |
+
+- `button` = ButtonDTO 序列化：`{text, action, actionParameter, actionParameterValue, skipValidation}`，`action` ∈ `next` / `cancel` / `back` / `refresh`
+- `data` = `FormData.getValuesForSubmission()`：物件取 `valueField`（預設 `id`）、陣列逐一映射、Date 轉 epoch ms
+- F5 另有 SAML 簽章變體（`completeAndSign`）：body 加 `approvalId`、`workItemState`、`electronicSignature`，同樣打 `/submit`
+- F3 的 body **不含** `formId`；原廠把 `currentFieldName` / `formId` 存在前端 service 狀態，回應後才套用 focus
+
+### 6.3 FormDTO
+
+`id` · `name` · `workItemId` · `title` · `subtitle` · `items[]` · `readOnly` · `wizard` · `formBeanState` · `formBeanClass` · `esigMeaning` · `buttons[]`
+
+`buttons[]` 每項：`text` · `action` · `actionParameter` · `actionParameterValue` · `skipValidation`
+
+### 6.4 FormItemDTO
+
+`type` · `itemId` · `name` · `fieldLabel` · `disabled` · `value` · `valueField` · `previousValue` · `helpText` · `allowedValues` · `datasourceUrl` · `baseParams` · `suggestClass` · `filter` · `required` · `hidden` · `columnSpan` · `postBack` · `allowValueClick` · `height` · `dynamic` · `sortable` · `items[]`（section 的子項）
+
+`allowedValues` 前端預期 `[[id, displayName], ...]`。
+
+#### 可渲染的 14 種 type
+
+`fieldset`（section）· `htmltemplate` · `textfield` · `textarea` · `number` · `secret` · `checkbox` · `date` · `radiogroup` · `select` · `label` · `multitext` · `suggest` · `multisuggest`
+
+伺服器 enum 有 17 種，其中 `identity` / `checkboxgroup` / `multiselect` 在原廠模板表沒有對應項（`getFormItemTemplate` 會 throw），實務上靠 Field 的 `xtype` 屬性覆寫成上面 14 種之一。React 版可自行補實作。
+
+### 6.5 互動流程
+
+1. #3 interactions 拿到 `workItemId` 與 `hasWorkItemAccess`
+2. `hasWorkItemAccess = false` → 「開啟表單」按鈕 disabled
+3. F1 確認 `workItemType = Form`（不是就走審批端點）
+4. F2 取表單；`readOnly = true` 時全部欄位 disabled
+5. 編輯中：`postBack = true` 的欄位 onChange → F3 → 整份表單換掉，focus 回到 `currentFieldName`
+6. wizard：`next` 先呼叫 F4；`refresh` 按鈕 → F3 帶 `button`
+7. 送出 → F5 → `WorkItemResult`：`{nextWorkItemId, nextWorkItemType, cancelled, returnPage, messages[]}`；有 `nextWorkItemId` 要接著開下一個 work item
+
+### 6.6 前端要實作的行為
+
+- 12 欄網格：section `columns`（最多 4）+ item `columnSpan` → 換算欄寬
+- 必填前端預檢；400 回應的 `items` 依 `name` 回填到對應欄位
+- `previousValue` 顯示
+- suggest / multisuggest 分頁查詢、`valueField` 物件映射
+- `esigMeaning` 非空 → 需要電子簽章對話框
+- 送出鎖定，避免重複送出（`SubmitLocked`）
+
+### 6.7 不能重做的三種情況（必須 fallback 到原廠頁）
+
+| 情況 | 原因 | 處理 |
+| --- | --- | --- |
+| `forceClassicApprovalUI = true` | 伺服器旗標，原廠導向 `viewWorkItem?id=..&reset=true`（JSF） | 照樣跳轉 |
+| SAML 電子簽章 | `forceAuth()` 的 `samlRedirect` 硬編碼 `/workitem/commonWorkItem.jsf#/commonWorkItem/{id}`，之後 `location.reload()` | 跳轉原廠頁完成簽章 |
+| 非 work item owner / assignee | `WorkItemFormStore.getAuthorizer()` 用 `WorkItemAuthorizer`，會丟 `UnauthorizedAccessException` | 用 `hasWorkItemAccess` 當開關 |
+
+密碼式簽章（`signaturePassword` / `signatureAccountId`）不受限，可在 React 頁內完成。
+
+### 6.8 對方案 A / B 的影響
+
+表單端點全部是原廠既有端點，**方案 A 仍然零 Java**。方案 B 只有在需要統一授權或補欄位時才需要。
 
 ---
 
@@ -191,3 +303,20 @@ URL 和參數完全相同，只差 `filters`：
 | POST | identityRequests/{requestId}/email/{workItemId}/reminder/send | 寄出提醒 | ✗ |
 | GET | messageCatalog | i18n | ✗ |
 | GET | configuration/uiconfig/entries?key= | 欄位設定 | ✗ |
+| GET | workItems/{workItemId} | work item 詳情 / 判斷型別 | ✓ 表單 |
+| GET | forms/workItem/{workItemId} | 表單定義 + 目前值 | ✓ 表單 |
+| POST | forms/postback | 欄位連動重算 | ✓ 表單 |
+| POST | forms/validate | 只驗證 | ✓ 表單 |
+| POST | forms/submit | 送出並完成 work item | ✓ 表單 |
+| POST | forms/dynamicAllowedValues | 動態選項 | ✓ 表單 |
+| POST | forms/suggest/object/{class} | 物件建議 | ✓ 表單 |
+| POST | forms/suggest/column/{class}/{column} | 欄位建議 | ✓ 表單 |
+| POST | electronicSignature/check | 密碼式簽章驗證 | ✓ 表單 |
+| GET | electronicSignature/samlAuth | 是否啟用 SAML 簽章 | ✓ 表單 |
+| POST | electronicSignature/esigSamlInfo | SAML 簽章資訊 | △ |
+| POST | electronicSignature/forceAuth | SAML 強制重新驗證 | △ |
+| GET | forms/form/{name} | 具名表單 | ✗ |
+| GET | forms/session | session 表單 | ✗ |
+| GET | forms/pluginConfig/{id} | plugin 設定表單 | ✗ |
+| GET | forms/createContainer/{app} | container 建立表單 | ✗ |
+| POST | /rest/form/preview | 表單預覽（不同 base） | ✗ |

@@ -1,0 +1,236 @@
+# Identity Request Plugin — 驗收計畫（Draft）
+
+> 狀態：Draft · 2026-12-18
+> 對象：`/identityiq/identityRequest/identityRequest.jsf` 的 plugin 重製版（列表 + 詳情 + 表單類 work item）
+> 依據：`analysis/identity-request-plugin-api-spec.md`
+> 原則：每一項都要能產出「通過 / 不通過 / 阻塞」三種結論之一，並附上可重現的證據（URL、回應片段、截圖）。
+
+---
+
+## 0. 驗收分層
+
+| 層 | 名稱 | 驗什麼 | 通過條件 | 建議時機 |
+| --- | --- | --- | --- | --- |
+| L0 | 環境前置 | plugin 能不能裝、測試資料齊不齊 | 清單全綠 | 最先 |
+| L1 | API 契約 | 原廠端點能不能拿到資料、格式對不對 | 探測全通、欄位記錄完成 | 寫前端前 |
+| L2 | 頁面行為 | React 頁的畫面與互動 | 情境全過 | 前端完成後 |
+| L3 | 授權與資安 | 越權、CSRF、他人資料 | 該擋的都擋住 | 與 L2 並行 |
+| L4 | 與原廠對拍 | 新舊頁結果一致 | 差異都有解釋 | L2 之後 |
+| L5 | 部署與回歸 | 安裝 / 移除 / 升級不影響原廠 | 原廠頁仍正常 | 上線前 |
+| L6 | 效能與分頁 | 大量資料、瀑布式請求 | 達到門檻 | 上線前 |
+
+**阻斷規則**：L0 或 L1 不通過，後面全部不驗。L1 的授權項目不通過時，先決定要不要走方案 B（plugin facade），再往下做。
+
+---
+
+## 1. L0 環境前置
+
+- [ ] 目標 IIQ 版本 ≥ 9.0，且已確認可上傳 plugin zip
+- [ ] 具備可上傳 plugin 的帳號（系統管理員）
+- [ ] 測試帳號至少 3 組：
+  - A：一般使用者，有自己的 Identity Request
+  - B：審批者，名下有 Approval work item 與 **Form work item**
+  - C：系統管理員
+- [ ] 測試資料至少涵蓋：
+  - [ ] 一筆進行中的請求（`executionStatus = Executing`）
+  - [ ] 一筆已完成且部分失敗（`completionStatus = Incomplete`）
+  - [ ] 一筆已取消（`executionStatus = Terminated`）
+  - [ ] 一筆含 Filtered items（`compilationStatus = Filtered`）
+  - [ ] 一筆含 Provisioning items（`/changeItems` 有資料）
+  - [ ] 一筆含 **表單類 work item**（`workItemType = Form`）
+  - [ ] 一筆含 policy violations
+  - [ ] 一筆密碼類請求（用 `uiIdentityRequestItemsPasswordColumns`）
+  - [ ] 一筆身份類請求（用 `uiIdentityRequestItemsIdentityColumns`）
+- [ ] 已確認是否啟用 SAML 電子簽章（決定 L2.3 的簽章驗收範圍）
+- [ ] 已確認測試環境是否會出現 `forceClassicApprovalUI = true`
+
+---
+
+## 2. L1 API 契約驗收
+
+用已登入的瀏覽器 devtools，或帶 cookie 的 curl。每項記錄：URL、HTTP status、回應 JSON 片段。
+
+### 2.1 列表
+
+| # | 檢查 | 預期 |
+| --- | --- | --- |
+| 1 | `GET /ui/rest/identityRequests?limit=2` | 200，`{count, objects[]}` |
+| 2 | `GET /ui/rest/identityRequests/filters` | 200，回傳 9 個 filter（由 `getFilterDefinition()` 從 enum 產生） |
+| 3 | `GET /ui/rest/identityRequests/suggest?query=...` | 200 |
+| 4 | `sort=[{"property":"name","direction":"ASC"}]` | 200，順序正確；`direction` 小寫時的行為要記錄 |
+| 5 | `limit=99999` | 被 `WebUtil.getResultLimit()` 截斷，記錄實際上限 |
+| 6 | 11 個 `@QueryParam` 逐一試（start / limit / query / sort / dir / colKey / groupBy / selected / excludedIds / selectAll / filters） | 記錄哪些有效、哪些被忽略 |
+| 7 | `colKey=uiIdentityRequestCardColumns` | 200，欄位與其他 colKey 不同 |
+
+### 2.2 詳情 5 支
+
+| # | 檢查 | 預期 |
+| --- | --- | --- |
+| 1 | `GET /ui/rest/identityRequests/{id}` | 200，IdentityRequestDTO 18 個欄位齊全 |
+| 2 | `GET .../items` | 200；`colKey` 換三組，欄位跟著變 |
+| 3 | `GET .../items` + `filters = compilationStatus = Filtered` | 200，只回 Filtered |
+| 4 | `GET .../items` + `filters = compilationStatus ≠ Expansion` | 200，不含 Expansion |
+| 5 | `GET .../interactions` | 200；每列含 `workItemId` 與 `hasWorkItemAccess` |
+| 6 | `GET .../messages` | 200；只有 `type` 與 `messageOrKey` 兩欄 |
+| 7 | `GET .../changeItems?groupBy=provisioningEngine` | 200；預設每頁 5 筆 |
+| 8 | `filters` 的 wire 格式 | 記錄實際序列化樣子（`property` / `operation` / `value`） |
+| 9 | items 回應列的 JSON key | 記錄 `dataIndex` 與 `property` 誰勝出 |
+| 10 | item 有沒有 `description` | 有 → 方案 A 足夠；沒有 → 評估方案 B |
+
+### 2.3 表單 12 支
+
+| # | 檢查 | 預期 |
+| --- | --- | --- |
+| 1 | `GET /ui/rest/workItems/{workItemId}` | 200，含 `workItemType`；能分辨 `Form` 與 `Approval` |
+| 2 | `GET /ui/rest/forms/workItem/{workItemId}` | 200，FormDTO 12 個欄位齊全 |
+| 3 | 同上，但用**非 owner** 身分 | 403（`WorkItemAuthorizer`） |
+| 4 | 記錄 FormDTO `items[].type` 的全部出現值 | 應只落在 14 種可渲染 type；若出現 `identity` / `checkboxgroup` / `multiselect` 要記錄 |
+| 5 | `allowedValues` 的實際 JSON 形狀 | 記錄（前端預期 `[[id, displayName], ...]`） |
+| 6 | `POST /ui/rest/forms/postback`（改一個 `postBack = true` 欄位） | 200，回傳整份重算後的 FormDTO |
+| 7 | `POST /ui/rest/forms/validate`（故意缺必填） | 400，`{items:{name:msg}}` |
+| 8 | `POST /ui/rest/forms/submit`（完整填寫） | 200，回 `WorkItemResult`；work item 狀態變為 Finished |
+| 9 | `POST /ui/rest/forms/dynamicAllowedValues` | 200，`ListResult` |
+| 10 | `POST /ui/rest/forms/suggest/object/{class}` | 200，`ListResult`；分頁參數有效 |
+| 11 | `POST /ui/rest/forms/suggest/column/{class}/{column}` | 200 或 404，記錄結果 |
+| 12 | `GET /ui/rest/electronicSignature/samlAuth` | 200，`{samlEnabled}` |
+| 13 | `esigMeaning` 是否為空 | 空 → 不需簽章流程；非空 → 走 L2.3 簽章驗收 |
+| 14 | POST 是否需要 CSRF header | 記錄不帶 header 的結果 |
+
+---
+
+## 3. L2 頁面行為驗收
+
+### 3.1 列表頁
+
+- [ ] 列表、筆數、分頁正確；換頁不重複、不漏筆
+- [ ] 9 個 filter 都能套用，結果與原廠頁一致
+- [ ] 關鍵字搜尋與 suggest 正常
+- [ ] 排序：每個可排序欄位，正向 / 反向都正確
+- [ ] 狀態值顯示為人看得懂的文字，不是原始列舉字串
+- [ ] 空結果顯示空狀態，不顯示錯誤
+- [ ] 載入中顯示 loading，不閃爍
+
+### 3.2 詳情頁
+
+- [ ] 進入詳情頁只靠 5 支 API 就能完整顯示（不額外打其他端點）
+- [ ] 基本資料 12 個欄位都在
+- [ ] 進度條五階段由 `executionStatus` + `state` + 日期推導，對應正確
+- [ ] Request items / Filtered items 兩張表切換正確，Filtered items 視覺降權
+- [ ] Provisioning items 依 `groupBy=provisioningEngine` 分組
+- [ ] Interactions 顯示審批紀錄；`hasWorkItemAccess = false` 時「開啟」按鈕 disabled（不是隱藏）
+- [ ] Messages 只顯示 `type` 與 `messageOrKey`；已解析文字或待翻譯 key 都要正確處理
+- [ ] Policy violations 資料來自 #1 的 `policyViolations[]`
+- [ ] 畫面沒有出現空的 Description 欄（DTO 無此欄位）
+
+### 3.3 表單類 work item
+
+- [ ] 從 Interactions 點「開啟」→ 同一頁開啟表單（不跳轉原廠頁）
+- [ ] 14 種欄位型別都能正確渲染（依 L1 實際出現的型別逐項截圖）
+- [ ] section 的 `columns` / `columnSpan` 排版正確（12 欄網格）
+- [ ] 必填欄位未填時，前端先擋下並顯示錯誤
+- [ ] `postBack = true` 欄位改值後，連動欄位跟著更新，focus 不跑掉
+- [ ] wizard 表單：上一頁 / 下一頁 / 圓點指示正確；下一步先驗證
+- [ ] `refresh` 按鈕功能正確
+- [ ] suggest / multisuggest：輸入即查、分頁、選取、清除
+- [ ] `previousValue` 有值時正確顯示
+- [ ] `readOnly = true` 的表單全部欄位 disabled，且不顯示送出按鈕
+- [ ] 送出成功後：work item 狀態更新、請求進度正確前進
+- [ ] 送出失敗：錯誤訊息依 `name` 回填到對應欄位，不是整頁錯誤
+- [ ] 送出中鎖定按鈕，不重複送出
+- [ ] `WorkItemResult.nextWorkItemId` 有值時，接著開啟下一個 work item
+- [ ] 電子簽章：
+  - [ ] 密碼式：對話框輸入帳密 → 驗證 → 送出成功
+  - [ ] SAML 式：正確跳轉原廠頁完成簽章（若環境啟用）
+
+### 3.4 狀態語意（前端衍生判斷）
+
+原廠的 `isXxx()` 不在 REST 回應裡，前端必須自己推導。逐項對拍：
+
+- [ ] `IdentityRequestItem`：`isApproved` / `isCanceled` / `isDenied`（Rejected｜Expired｜Returned）/ `isFailed` / `isComplete` / `isUnverifiable` / `isProvisioning`（Commited｜Retry）/ `isProvisioningPending`（未設定或 Pending）
+- [ ] `IdentityRequest`：`isCanceled`（Terminated）/ `isComplete`（Completed）/ `isSuccess` / `isFailure` / `isPartialSuccess`（Incomplete）/ `isExecuting`
+- [ ] 每個列舉值都有對應顯示文字，沒有漏網的 raw string
+
+---
+
+## 4. L3 授權與資安
+
+- [ ] 帳號 A 存取帳號 B 的 `requestId` → 403 / 404，**不是** 200
+- [ ] 列表只回自己看得到的請求
+- [ ] `hasWorkItemAccess = false` 的 work item，API 層也拿不到（不只 UI 擋）
+- [ ] 表單端點對非 owner 回 403
+- [ ] 沒有在 URL 或 log 暴露憑證；電子簽章密碼不進 query string、不寫 log
+- [ ] 使用者可控文字都正確跳脫：`messageOrKey` / `fieldLabel` / `helpText` / `previousValue`
+- [ ] `contentIsEscaped` 的欄位處理正確
+- [ ] 移除 plugin 後，看不到任何殘留 script 或樣式
+
+---
+
+## 5. L4 與原廠頁對拍
+
+同一筆請求，新舊頁並排比較：
+
+- [ ] 列表：筆數、順序、欄位值一致
+- [ ] 詳情：基本資料、items、provisioning、interactions、messages 一致
+- [ ] 狀態文字一致（文案可以不同，語意必須相同）
+- [ ] 表單：欄位數量、必填、選項、送出結果一致
+- [ ] 每一項差異都記錄並有結論（可接受 / 要修 / 原廠 bug）
+
+---
+
+## 6. L5 plugin 部署與回歸
+
+- [ ] plugin zip 可安裝，無錯誤訊息
+- [ ] `fullPage` 頁面可從選單進入
+- [ ] `snippets` 導向：舊 URL（含 hash）正確導到 plugin 頁，且 hash 保留
+- [ ] `include/plugins.xhtml` 注入的 `<script defer>` 與 `<link rel=stylesheet>` 不影響原廠其他頁面
+- [ ] `rightRequired` 正確：沒有權限的帳號看不到入口
+- [ ] `minSystemVersion` 設為 9.0
+- [ ] 停用 / 移除 plugin 後，原廠 `identityRequest.jsf` 完全正常
+- [ ] 覆蓋安裝新版本成功，無殘留舊檔
+- [ ] 瀏覽器相容：Chrome / Edge / Safari 最新版
+
+---
+
+## 7. L6 效能與分頁
+
+- [ ] 大量資料下，換頁 / 排序 / filter 的回應時間記錄下來
+- [ ] 詳情頁 5 支 API 平行發出，不形成瀑布式請求
+- [ ] `limit` 被伺服器截斷時，前端分頁計算正確（不顯示不存在的頁數）
+- [ ] 沒有 `total` 欄位時，分頁邏輯用 `count` 且正確
+- [ ] 大型表單（> 50 欄位）渲染不卡頓
+
+> 效能門檻的具體數字尚未訂定，目前只記錄不判定（見 §10）。
+
+---
+
+## 8. 明確不驗收
+
+- 附件上傳 / 下載
+- email 提醒（`/{requestId}/email/{workItemId}/reminder`）
+- 角色詳情 / 角色階層 / managed attribute 詳情對話框
+- 取消請求（`POST /{requestId}/cancel`）
+- 列表頁批次選取（`selected` / `excludedIds` / `selectAll`）
+- 憑證（certification）相關流程
+- 行動版適配
+
+---
+
+## 9. 驗收紀錄表（模板）
+
+| 層 | 項目 | 結果 | 證據 | 備註 |
+| --- | --- | --- | --- | --- |
+| L1 | 2.2 #1 | 通過 / 不通過 / 阻塞 | URL + 回應片段 | |
+| L2 | 3.3 postBack | | 截圖 | |
+
+---
+
+## 10. 待確認事項
+
+| # | 項目 | 影響 |
+| --- | --- | --- |
+| 1 | 是否啟用 SAML 電子簽章 | 決定 L2.3 簽章驗收範圍 |
+| 2 | `forceClassicApprovalUI` 是否會出現 | 決定 fallback 驗收項目 |
+| 3 | `identity` / `checkboxgroup` / `multiselect` 是否出現 | 決定要不要補實作 |
+| 4 | item 有沒有 `description` | 決定要不要做方案 B |
+| 5 | `<snippets>` 內部元素名 | 決定導向機制怎麼寫 |
+| 6 | 效能門檻的具體數字 | 目前只記錄不判定 |
