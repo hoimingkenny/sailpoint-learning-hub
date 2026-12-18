@@ -29,18 +29,9 @@
 | 文件 | 狀態 |
 | --- | --- |
 | `identity-request-feature-inventory.md` | 部分取代：§4「重用 IIQ 元件」已不採用；端點與功能盤點仍有效 |
-| `identity-request-page-technical-options.md` | 歷史方案分析（介入原廠 AngularJS 頁面），結論已取代 |
-| `iiq-ui-replacement-technical-options.md` | 歷史方案分析（以 access request 頁為主），結論已取代 |
 | `identityiq-9.0-file-analysis.md` | 仍有效：產品檔案盤點 |
 
-## 5. 其他專案（與本 plugin 無關）
-
-| 文件 | 內容 |
-| --- | --- |
-| `access-request-plugin-plan.md` | Access Request 頁的 plugin 計畫 |
-| `access-request-source-change-plan.md` | Access Request 頁的原始碼變更計畫 |
-
-## 6. 決策摘要
+## 5. 決策摘要
 
 | 項目 | 決策 |
 | --- | --- |
@@ -52,7 +43,7 @@
 | 授權 | 沿用原廠授權器；plugin 端點只做聚合 / 轉換 / 補充，永不繞過原廠授權 |
 | 退回條件 | 委派拿不到資料、授權器沒跑、user context 不正確 → 退回純方案 A（零 Java） |
 
-## 7. 尚未建立的文件
+## 6. 尚未建立的文件
 
 - 狀態語意字典（前端 `isXxx()` 推導規則的完整對照）
 - 已知限制與 fallback 清單（`forceClassicApprovalUI`、SAML 電子簽章、3 種風險 type）

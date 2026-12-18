@@ -479,7 +479,6 @@ enrich 的欄位（第一階段）：
 
 | 文件 | 用途 |
 | --- | --- |
-| `analysis/identity-request-page-technical-options.md` | 這一頁的技術方案（B′–G′）與時序分析 |
 | `analysis/identity-request-feature-inventory.md` | 35 個功能點盤點、完整端點清單、重做成本 |
 | `analysis/react-plugin-implementation-spec.md` | React plugin 實作規格、L2 決策、4 個 spike 細節 |
 | `analysis/plugin-callable-api-reference.md` | 可呼叫的原廠 API 清單（byte 級驗證） |
