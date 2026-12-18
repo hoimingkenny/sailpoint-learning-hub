@@ -1,5 +1,8 @@
 # IdentityIQ 9.0 File Analysis
 
+> ⚠️ **狀態：仍有效（2026-12-18）**
+> 產品檔案盤點（WAR / help / database / integration），屬參考資料，與架構決策無關。
+
 Source: `~/Downloads/identityiq-9` — 761 MB, 91 entries, the full SailPoint IdentityIQ 9.0 product drop.
 Archive build dates: 14–21 Oct 2026 (WAR), help 14 Oct 2026, release notes 21 Oct 2026.
 

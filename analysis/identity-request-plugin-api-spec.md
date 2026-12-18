@@ -3,7 +3,7 @@
 > 狀態：Draft · 2026-12-18
 > 目的：先用這 5 支 API 驗證「Identity Request 頁面的資料能不能拿得到」，驗證通過再談其他。
 > 補充：表單類 work item（Form work item）另需一組 `/ui/rest/forms/*` 端點，完整契約見 §6；附件、留言、角色詳情、取消、Email 提醒等原廠功能見 §7。
-> 決策：採用方案 A（前端直接打原廠端點），授權沿用原廠；預期行為見 `analysis/identity-request-expected-behaviour.md`。
+> 決策：**混合方案** — 資料與授權一律走原廠 `/ui/rest/*`，plugin 只加 1 支委派原廠 resource 的聚合端點（§2）；預期行為見 `analysis/identity-request-expected-behaviour.md`。
 
 ---
 
@@ -16,6 +16,8 @@
 | 3 | GET | `/ui/rest/identityRequests/{requestId}/interactions` | start, limit, sort | ListResult | Interactions |
 | 4 | GET | `/ui/rest/identityRequests/{requestId}/messages` | start, limit, sort | ListResult | Messages |
 | 5 | GET | `/ui/rest/identityRequests/{requestId}/changeItems` | start, limit, sort, groupBy=provisioningEngine | ListResult | Provisioning items |
+
+> 這 5 支是**原廠端點**。混合方案下，詳情頁改由 1 支 plugin 聚合端點一次取得（§2.3）；該端點內部委派原廠 resource，契約與授權行為不變。
 
 ### 1.1 Request items 與 Filtered items 是同一支
 
@@ -134,13 +136,13 @@ URL 完全相同，只差一個以 property 名命名的 query param（見 §1.2
 
 ---
 
-## 2. 決策：採用方案 A — 前端直接打原廠端點
+## 2. 決策：混合方案 — 原廠端點為主 + 1 支委派原廠 resource 的聚合 endpoint
 
-**已決定採用方案 A。** 授權完全沿用原廠，不寫 plugin facade。
+**已決定採用混合方案。** 資料與授權一律走原廠 `/ui/rest/*`；plugin 只加**一支**聚合端點，內部委派原廠 resource，讓原廠授權器照跑。
 
 這 5 個 path 與 IIQ 9.0 既有端點完全一致（已用 javap 讀過 `@Path` 註解確認），表單端點同理（見 §6.8）。
 
-### 2.1 為什麼不寫 facade
+### 2.1 為什麼 plugin endpoint 不能自己判斷授權
 
 | 理由 | 說明 |
 | --- | --- |
@@ -148,29 +150,47 @@ URL 完全相同，只差一個以 property 名命名的 query param（見 §1.2
 | 物件層級規則在原廠授權器裡 | `IdentityRequestAccessAuthorizer` / `IdentityRequestCancelAuthorizer` / `WorkItemAuthorizer` 是逐端點、逐物件套用，每支端點掛的組合還不同 |
 | 要正確就得在 facade 內重跑原廠授權器 | 等於自己維護一份授權邏輯，還要跟著原廠版本走 |
 | 授權一旦放寬就是資安事件 | 沿用原廠已驗證的行為，風險最低 |
+| 沒標註就拒絕 | `PluginAuthorizationFilter` → `PluginResourceUtil.authorizeEndpoint()`：plugin resource 的方法沒有授權註解時直接拒絕（fail-closed） |
 
 原廠授權分布與逐角色預期行為見 **`analysis/identity-request-expected-behaviour.md`**；該文件的預期行為矩陣是授權驗收的基準。
 
-### 2.2 方案 A 的內容
+### 2.2 分工：哪些走原廠、哪些走 plugin
 
-| | |
+| 功能 | 端點 | 為什麼 |
+| --- | --- | --- |
+| 列表 / filters / suggest | 原廠 `/ui/rest/identityRequests*` | 原廠授權器 + service 層查詢條件已決定看得到什麼 |
+| 附件、審批留言、角色 / MA 詳情 | 原廠（§7.1～§7.3） | 各自有授權與旗標，plugin 沒有理由介入 |
+| 表單 12 支（F1–F12） | 原廠 `/ui/rest/forms/*`（§6） | 表單狀態（`formBeanState`）在原廠，重做等於重做表單引擎 |
+| 取消、Email 提醒、審批動作 | 原廠（§7.4、§7.5） | 逐物件授權器 |
+| **詳情 5 支（§1 的 #1～#5）** | **plugin 聚合端點（1 支，§2.3）** | 一次請求回傳整頁、減少瀑布式請求 |
+
+### 2.3 plugin 聚合端點的規則
+
+`GET /plugin/rest/identity-requests/{requestId}` → 一次回傳詳情頁需要的 5 段資料（§1 的 #1～#5）。
+
+| 規則 | 內容 |
 | --- | --- |
-| 要寫的 Java | **零** |
-| plugin 內容 | 只有頁面（fullPage）+ 導向 snippet + React bundle |
-| 授權 | 完全沿用原廠（見 expected behaviour §2） |
-| 風險 | 原廠端點的授權行為需實測確認（見 §4 與 expected behaviour §5） |
+| **只做聚合 / 轉換 / 補充** | 不做業務判斷、不改既有欄位語意、不新增授權規則 |
+| **授權必須委派** | 內部用 `new IdentityRequestResource(this, requestId)`、`new IdentityRequestItemListResource(request, this)`、`new IdentityRequestChangeItemListResource(request, this)`（三者都有接受 `BaseResource` 的建構子）讓原廠授權器照跑；**不要**自己呼叫 `IdentityRequestService` / `IdentityRequestItemListService` |
+| 授權標註 | `@AllowAll`（端點層級放行，物件層級由委派的原廠授權器決定）；**不得**用 `@AllowAll` 搭配自組查詢 |
+| filter 參數 | 原廠 `getItems()` 從 `uriInfo` 讀 query param，plugin endpoint 必須用**同名參數**轉發（§1.2.4），否則 filter 會失效 |
+| 失敗處理 | 委派丟出的 `UnauthorizedAccessException` 原樣往外拋 → 403；不得 catch 後改回 200 |
 
-做法：React 頁直接 `fetch('/identityiq/ui/rest/identityRequests/' + id)`，完全不碰後端。
+### 2.4 驗證與退回條件（先寫 1 支 spike）
 
-### 2.3 方案 A 的代價（都可接受）
+spike 要釘死三件事：
 
-- 前端要平行打 5 支請求，而不是 1 支聚合請求
-- 前端要自己推導狀態（`isXxx()` 不在回應裡）
+1. 委派後**拿不拿得到資料**（原廠 resource 在 plugin classloader 下可否正常運作）
+2. **原廠授權器有沒有真的跑**（旁觀者帳號打同一支 endpoint 必須 403 / 404，不是 200）
+3. 手動 `new` 的 resource 有沒有**正確的 user context / locale / sessionStorage**
+
+**退回條件**：任一項不成立 → 放棄 plugin endpoint，退回純方案 A（前端直接打原廠 5 支端點，零 Java）。此時 §2.3 整節作廢，§1 的 5 支端點由前端平行呼叫。
+
+### 2.5 混合方案的代價
+
+- 前端仍要自己推導狀態（`isXxx()` 不在回應裡）
 - item 沒有 `description`，改用 `displayableValue` / `requesterComments`；需要完整描述時再打 `roleDetails` / `managedAttributeDetails`（原廠也是這樣做，見 §1.5、§7.3）
-
-### 2.4 方案 B（不採用）
-
-在方案 A 的基礎上，plugin 加一支 `/plugin/rest/identity-requests/{requestId}` 聚合端點，一次回傳整頁並補描述欄。**目前不採用**；只有在 expected behaviour 驗收發現原廠授權比預期寬（資安缺口）時，才重新評估。
+- 多一支 Java resource 要維護，且依賴原廠 resource 的建構子簽章（升級時要驗；manifest 設 `minSystemVersion` / `maxSystemVersion`）
 
 ---
 
@@ -239,6 +259,9 @@ URL 完全相同，只差一個以 property 名命名的 query param（見 §1.2
 | 9 | filter 值省略 `property` 欄位時，伺服器是否仍接受 | 影響 filter 參數組法（§1.2.4） |
 | 10 | `/rest/attachment` 上傳是否需要 CSRF header、`attachmentContext` 格式為何 | 決定附件上傳要不要做（詳情頁原廠為唯讀） |
 | 11 | `canViewAttachments = false` 時 API 層是否也擋 | 決定附件按鈕的 gating |
+| 12 | plugin 聚合端點委派原廠 resource 後，是否拿得到資料 | 決定混合方案成立與否（§2.4） |
+| 13 | 委派時原廠授權器是否真的執行 | 決定 §2.3 的授權規則是否有效；不成立就退回純方案 A |
+| 14 | 手動 `new` 的原廠 resource 是否繼承正確的 user context / locale / sessionStorage | 決定聚合端點能不能用（§2.4） |
 
 ---
 
@@ -247,7 +270,7 @@ URL 完全相同，只差一個以 property 名命名的 query param（見 §1.2
 | key | 值 |
 | --- | --- |
 | `fullPage` | title = "Identity Requests" |
-| `resourceClassNames` | 不需要（採用方案 A，不註冊 REST resource） |
+| `resourceClassNames` | **需要**（1 支聚合 resource，§2.3）；退回純方案 A 時才不需要 |
 | `scriptPackageNames` | React bundle 路徑 |
 | `snippets` | 導向舊頁 → plugin 頁（保留 hash） |
 | `rightRequired` | 對應原頁的權限 |
@@ -342,9 +365,9 @@ URL 完全相同，只差一個以 property 名命名的 query param（見 §1.2
 
 密碼式簽章（`signaturePassword` / `signatureAccountId`）不受限，可在 React 頁內完成。
 
-### 6.8 對方案 A / B 的影響
+### 6.8 對混合方案的影響
 
-表單端點全部是原廠既有端點，**方案 A 仍然零 Java**。方案 B 只有在需要統一授權或補欄位時才需要。
+表單端點全部是原廠既有端點，**plugin 端點不碰表單**（表單狀態與授權都在原廠，聚合只會增加風險）。plugin 聚合端點（§2.3）只涵蓋詳情 5 支，不包含表單。
 
 ---
 

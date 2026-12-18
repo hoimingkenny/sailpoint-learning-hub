@@ -1,5 +1,8 @@
 # `/identityiq/identityRequest/identityRequest.jsf` 改造技術方案（重新評估）
 
+> ⚠️ **狀態：歷史方案分析（2026-12-18）**
+> 本文件是介入原廠 AngularJS 頁面的方案評估，**結論已由混合方案取代**（plugin only + 自建 React SPA，資料走原廠 `/ui/rest/*`）。保留作背景與取捨紀錄，不要依此實作。
+
 目標頁面：**IdentityIQ 9.0 的 Identity Requests 頁**（URL `/identityiq/identityRequest/identityRequest.jsf`）。
 本文只做方案可行性分析，不含開發。約束：**plugin only，不修改原廠 WAR**。
 

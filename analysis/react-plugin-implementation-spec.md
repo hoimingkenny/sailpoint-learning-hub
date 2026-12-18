@@ -1,9 +1,13 @@
 # React Plugin 實作規格（Identity Request 頁重寫）
 
+> ⚠️ **狀態：已被取代（2026-12-18）**
+> 本文件是早期方案（自訂 JAR 直接呼叫原廠 service 層，簡稱 L2）的紀錄，**不是現行決策**。現行決策為**混合方案**：資料與授權一律走原廠 `/ui/rest/*`，plugin 只加 1 支委派原廠 resource 的聚合端點。權威文件：`identity-request-plugin-api-spec.md` §2、`identity-request-expected-behaviour.md`。保留原因：§1 plugin 託管模型、§2 執行環境變數、§11.1 manifest key 的靜態分析仍可參考。
+
 路徑決策：**plugin only + 自帶 React SPA**，後端邏輯完全沿用 IdentityIQ。
 本文是**實作規格（契約）**，不是程式碼。
 
-> **後端層決策（已定案）：採 L2** —— 自訂 JAR 呼叫原廠 `sailpoint.service.identityrequest.*` service 層取得原廠 DTO，再 enrich（補 description 等欄位）後回傳。
+> **後端層決策（歷史，已由混合方案取代）：採 L2** —— 自訂 JAR 呼叫原廠 `sailpoint.service.identityrequest.*` service 層取得原廠 DTO，再 enrich（補 description 等欄位）後回傳。
+> 現行做法改為**委派原廠 REST resource**（`new IdentityRequestResource(this, requestId)` 等），不自己呼叫 service 層，見 `identity-request-plugin-api-spec.md` §2.3。
 > 不採 L3（自己從物件模型組裝）：L3 要重做 LCM 語意（compilationStatus / operation / interactions / scoping / 取消規則），成本 2–4 週且會有看不見的正確性風險。
 > 詳見 §10.7。
 
@@ -358,7 +362,7 @@ public class IdentityRequestResource extends BasePluginResource {
 
 ---
 
-## 11. L2 建置計畫（已定案）
+## 11. L2 建置計畫（歷史，已由混合方案取代）
 
 ### 11.1 已驗證的 manifest key（從 `sailpoint.object.Plugin` class 抽出）
 

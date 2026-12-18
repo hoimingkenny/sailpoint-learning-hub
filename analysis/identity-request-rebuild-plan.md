@@ -1,6 +1,9 @@
 # Identity Request 頁面以 Plugin 形式重製計畫（草案）
 
-> 狀態：**草案**。技術路線已定案（L2 + React + plugin only），本文件把「要做成什麼樣」與「怎麼驗收」寫清楚，不含程式碼。
+> ⚠️ **狀態：部分已被取代（2026-12-18）**
+> 本文件的**後端路線（L2：自訂端點全面取代原廠端點）已不採用**。現行決策為**混合方案**：資料與授權一律走原廠 `/ui/rest/*`，plugin 只加 1 支委派原廠 resource 的聚合端點（`identity-request-plugin-api-spec.md` §2.3）。仍可參考的部分：§1 目標與非目標、§2 痛點對照、§4 路由與返回策略、§8 風險登記簿、§9 待驗證清單。**不要**依 §3.1、§6.1 的端點分工實作。
+
+> 狀態：**草案**。技術路線已由混合方案取代（見上方標註），本文件把「要做成什麼樣」與「怎麼驗收」寫清楚，不含程式碼。
 > 依據：`analysis/` 下 8 份分析文件（已 commit `96baafe`），全部結論來自 `identityiq.war` 的檔案實證。
 
 ---
@@ -11,7 +14,7 @@
 | --- | --- |
 | 目標頁面 | `/identityiq/identityRequest/identityRequest.jsf`（列表 `#/requests` + 詳情 `#/request/{id}`） |
 | 交付形式 | IdentityIQ plugin（zip），含 fullPage 頁面 + 自訂 REST 端點 + React SPA |
-| 後端 | **L2**：自訂 JAR 呼叫原廠 `sailpoint.service.identityrequest.*` service 層取得原廠 DTO，再 enrich（補 description 等） |
+| 後端 | ~~**L2**：自訂 JAR 呼叫原廠 `sailpoint.service.identityrequest.*` service 層~~ → **已改為混合方案**：原廠端點為主 + 1 支委派原廠 resource 的聚合端點（API 規格 §2.3） |
 | 前端 | React SPA（自帶 build pipeline），沿用 IIQ 的樣式與設定（UIConfig 欄位、messageCatalog i18n） |
 | 不動的部分 | 審批、供應、稽核、通知、工作項目 → 全在伺服器端 LCM request engine |
 | 里程碑 | 4 個 spike（見 `7），預估 5–7 週（含 QA 與升級演練） |
@@ -69,6 +72,8 @@
 ```
 
 **關鍵：自訂端點掛在 `/plugin/rest/*`（plugin REST application），資料端點在 `/ui/rest/*`（產品）。** 前端不直接打產品端點（避免 description 缺失與 N+1），只打 plugin 端點；欄位設定與 i18n 則直接讀產品的。
+
+> ⚠️ **此段已不採用。** 混合方案下前端**直接打原廠端點**（列表、附件、留言、角色 / MA 詳情、表單、取消、提醒全部走 `/ui/rest/*`），plugin 只留 1 支詳情聚合端點，且內部委派原廠 resource。見 `identity-request-plugin-api-spec.md` §2.2。
 
 ### 3.2 Plugin 組成
 
@@ -324,7 +329,9 @@ enrich 的欄位（第一階段）：
 
 ## 6. API 設計
 
-### 6.1 Plugin 自訂端點
+### 6.1 Plugin 自訂端點（歷史，已由混合方案取代）
+
+> 現行只保留 1 支：`GET /plugin/rest/identity-requests/{requestId}`（聚合詳情 5 支，委派原廠 resource）。下表其餘端點一律改打原廠 `/ui/rest/*`。
 
 | 方法 | 路徑 | 用途 | 對應原廠端點 |
 | --- | --- | --- | --- |

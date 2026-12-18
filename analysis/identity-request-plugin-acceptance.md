@@ -19,7 +19,7 @@
 | L5 | 部署與回歸 | 安裝 / 移除 / 升級不影響原廠 | 原廠頁仍正常 | 上線前 |
 | L6 | 效能與分頁 | 大量資料、瀑布式請求 | 達到門檻 | 上線前 |
 
-**阻斷規則**：L0 或 L1 不通過，後面全部不驗。L1 的授權項目不通過時，先決定要不要走方案 B（plugin facade），再往下做。
+**阻斷規則**：L0 或 L1 不通過，後面全部不驗。L1 的授權項目不通過時，先停下來處理（見 `identity-request-expected-behaviour.md` §6）。
 
 ---
 
@@ -120,6 +120,20 @@
 | 11 | `GET /ui/rest/messageCatalog` | 200；enum message key 都查得到 |
 | 12 | `GET /ui/rest/configuration/uiconfig/entries?key=uiIdentityRequestItemsColumns` | 200 |
 
+### 2.5 plugin 聚合端點（混合方案，API 規格 §2.3）
+
+| # | 檢查 | 預期 |
+| --- | --- | --- |
+| 1 | `GET /plugin/rest/identity-requests/{requestId}`（owner / 請求者身分） | 200，一次回傳詳情 5 段資料 |
+| 2 | 同一筆 requestId，plugin 端點與原廠 5 支逐一比對 | status 與資料一致；不得多出或改變既有欄位語意 |
+| 3 | **旁觀者**打 plugin 端點 | 403 / 404（不是 200）——證明原廠授權器有被委派執行 |
+| 4 | 委派丟出的 `UnauthorizedAccessException` | 原樣轉成 403，沒有被 catch 成 200 |
+| 5 | filter 參數（`compilationStatus` 等）轉發 | 行為與原廠端點相同（API 規格 §1.2.4） |
+| 6 | user context | 回應的 locale / 顯示文字以**登入者**為準，不是系統帳號 |
+| 7 | 未宣告授權註解的方法 | 拒絕（fail-closed） |
+
+> 第 3、4、6 項任一不成立 → 停用 plugin 端點，退回純方案 A（前端直接打原廠 5 支）。
+
 ---
 
 ## 3. L2 頁面行為驗收
@@ -200,6 +214,9 @@
 - [ ] 沒有在 URL 或 log 暴露憑證；電子簽章密碼不進 query string、不寫 log
 - [ ] 使用者可控文字都正確跳脫：`messageOrKey` / `fieldLabel` / `helpText` / `previousValue`
 - [ ] `contentIsEscaped` 的欄位處理正確
+- [ ] plugin 聚合端點對旁觀者回 403 / 404（不是 200）
+- [ ] plugin 聚合端點的授權結果與原廠 5 支端點逐一相同（不得比原廠寬）
+- [ ] plugin resource 的每個方法都有授權註解（沒標註 = 拒絕，不得漏標）
 - [ ] 移除 plugin 後，看不到任何殘留 script 或樣式
 
 ---
@@ -273,3 +290,6 @@
 | 5 | `/rest/attachment` 上傳是否需要 CSRF header、`attachmentContext` 格式 | 決定附件上傳要不要做 |
 | 6 | `<snippets>` 內部元素名 | 決定導向機制怎麼寫 |
 | 7 | 效能門檻的具體數字 | 目前只記錄不判定 |
+| 8 | plugin 端點委派原廠 resource 是否拿得到資料 | 決定混合方案成立與否（API 規格 §2.4） |
+| 9 | 委派時原廠授權器是否真的執行 | 不成立就退回純方案 A |
+| 10 | 手動 `new` 的原廠 resource 是否繼承正確 user context / locale / sessionStorage | 決定聚合端點能不能用 |

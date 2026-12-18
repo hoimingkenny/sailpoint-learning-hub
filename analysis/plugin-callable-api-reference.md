@@ -1,7 +1,21 @@
-# Plugin 可呼叫的原廠 API 清單（L2 用）
+# Plugin 可呼叫的原廠 API 清單（歷史 L2 用，現為混合方案的參考）
+
+> ⚠️ **狀態：部分已被取代（2026-12-18）**
+> **§2、§5「自己呼叫 `sailpoint.service.identityrequest.*` service 層」的做法已不採用**——混合方案的 plugin 端點必須**委派原廠 REST resource**，讓原廠授權器照跑（`identity-request-plugin-api-spec.md` §2.3）。仍可參考：§1 基底類方法、§3 DTO 欄位、§4 物件模型、§6 限制。
 
 > 方法：直接解析 `identityiq.jar` 的 class file（constant pool → 方法簽章），**不是從文件推測**。下方每一個簽章都經過 byte 級驗證。
 > 適用對象：在 plugin JAR 裡寫 `extends BasePluginResource` 的自訂 REST resource。
+
+### 0. 混合方案實際會用到的委派建構子
+
+原廠 resource 都有接受 `BaseResource` 的建構子，`BasePluginResource` 繼承 `BaseListResource` → `BaseResource`，所以可以直接委派：
+
+- `new sailpoint.rest.ui.identityrequest.IdentityRequestResource(BaseResource, String requestId)`
+- `new sailpoint.rest.ui.identityrequest.IdentityRequestItemListResource(IdentityRequest, BaseResource)`
+- `new sailpoint.rest.ui.identityrequest.IdentityRequestChangeItemListResource(IdentityRequest, BaseResource)`
+
+> 委派後原廠授權器照跑；丟出的 `UnauthorizedAccessException` 必須原樣往外拋（403），不得 catch 成 200。
+> 待實例驗證：手動 `new` 的 resource 是否繼承正確的 user context / locale / sessionStorage（API 規格 §2.4）。
 
 ---
 
