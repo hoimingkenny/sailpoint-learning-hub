@@ -4,3 +4,6 @@ node_modules/
 .env*
 !.env.example
 *.tsbuildinfo
+
+# 9.0 javadoc 逐方法快照（可由 doc/javadoc/ 重新產生）
+analysis/inventory/iiq90-javadoc-api.csv

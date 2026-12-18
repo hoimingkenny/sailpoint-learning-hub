@@ -7,6 +7,9 @@
 **你需要知道**：§0 列的三個委派建構子是現行做法會用到的。
 **狀態**：部分取代，作為參考資料。
 
+> ⚠️ **狀態：已被取代（2026-12-18）**
+> 本文件已由 `iiq90-plugin-reusable-api-reference.md` 取代（該份同樣以 9.0 驗證，並區分可委派與不可委派的 resource）。以下內容保留作歷史紀錄。
+>
 > ⚠️ **狀態：部分已被取代（2026-12-18）**
 > **§2、§5「自己呼叫 `sailpoint.service.identityrequest.*` service 層」的做法已不採用**——混合方案的 plugin 端點必須**委派原廠 REST resource**，讓原廠授權器照跑（`identity-request-plugin-api-spec.md` §2.3）。仍可參考：§1 基底類方法、§3 DTO 欄位、§4 物件模型、§6 限制。
 
