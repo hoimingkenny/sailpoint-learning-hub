@@ -1,5 +1,12 @@
 # Identity Request Plugin — API 規格（簡化版）
 
+## 簡介（5 分鐘版）
+
+**這份文件講什麼**：plugin 頁面要用的 API 契約，以及架構決策本身（§2）。
+**結論**：決策已定——原廠端點為主，plugin 只加 1 支聚合端點，授權一律委派原廠。
+**你需要知道**：代價是多一支 Java 要維護；實測若發現委派拿不到資料、授權沒跑、user context 不對，就退回零 Java 方案。
+**狀態**：權威文件；多數契約已從產品檔案驗證，部分待實例確認。
+
 > 狀態：Draft · 2026-12-18
 > 目的：先用這 5 支 API 驗證「Identity Request 頁面的資料能不能拿得到」，驗證通過再談其他。
 > 補充：表單類 work item（Form work item）另需一組 `/ui/rest/forms/*` 端點，完整契約見 §6；附件、留言、角色詳情、取消、Email 提醒等原廠功能見 §7。
@@ -176,9 +183,9 @@ URL 完全相同，只差一個以 property 名命名的 query param（見 §1.2
 | filter 參數 | 原廠 `getItems()` 從 `uriInfo` 讀 query param，plugin endpoint 必須用**同名參數**轉發（§1.2.4），否則 filter 會失效 |
 | 失敗處理 | 委派丟出的 `UnauthorizedAccessException` 原樣往外拋 → 403；不得 catch 後改回 200 |
 
-### 2.4 驗證與退回條件（先寫 1 支 spike）
+### 2.4 驗證與退回條件（Phase 2 的診斷端點）
 
-spike 要釘死三件事：
+Phase 2 的診斷端點要釘死三件事（分階段計畫見 `identity-request-plugin-endpoint-implementation-plan.md` §3.3）：
 
 1. 委派後**拿不拿得到資料**（原廠 resource 在 plugin classloader 下可否正常運作）
 2. **原廠授權器有沒有真的跑**（旁觀者帳號打同一支 endpoint 必須 403 / 404，不是 200）

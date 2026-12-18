@@ -1,5 +1,12 @@
 # Identity Request Plugin — 驗收計畫（Draft）
 
+## 簡介（5 分鐘版）
+
+**這份文件講什麼**：七層驗收計畫，從環境、API、畫面、授權、對拍到部署與效能。
+**結論**：L0 環境或 L1 API 不過就全部停；共 94 個驗收項。
+**你需要知道**：需要 3 組帳號加 1 個旁觀者、13 種測試資料；其中「含表單類 work item 的資料」最難準備。
+**狀態**：權威文件；待執行。
+
 > 狀態：Draft · 2026-12-18
 > 對象：`/identityiq/identityRequest/identityRequest.jsf` 的 plugin 重製版（列表 + 詳情 + 表單類 work item）
 > 依據：`analysis/identity-request-plugin-api-spec.md`

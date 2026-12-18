@@ -1,15 +1,22 @@
 # analysis/ 文件索引
 
+## 簡介（5 分鐘版）
+
+**這份文件講什麼**：analysis/ 目錄的地圖——哪幾份是現行決策、哪幾份是歷史紀錄。
+**結論**：現行架構是混合方案：資料與授權走原廠端點，plugin 只加 1 支委派原廠 resource 的聚合端點。
+**你需要知道**：先讀 §1 的四份；§3 的三份是已被取代的舊方案，不要拿來實作。
+**狀態**：現行索引。
+
 > 更新：2026-12-18 · 架構決策：**混合方案**（原廠端點為主 + 1 支委派原廠 resource 的聚合 endpoint）
 
-## 1. 現行決策（先讀這三份）
+## 1. 現行決策（先讀這四份）
 
 | 文件 | 內容 | 狀態 |
 | --- | --- | --- |
 | `identity-request-plugin-api-spec.md` | API 契約（詳情 5 支、filter wire 格式、表單 12 支、其他原廠端點）、**§2 混合方案決策與 plugin 端點規則**、manifest | **權威** |
 | `identity-request-expected-behaviour.md` | 原廠授權分布、5 種角色、17 列預期行為矩陣、驗證方式 | **權威** |
 | `identity-request-plugin-acceptance.md` | 七層驗收（L0 環境 → L6 效能），含 §2.5 plugin 端點驗收 | **權威** |
-| `identity-request-plugin-endpoint-implementation-plan.md` | plugin 端點實作與測試計畫：已驗證事實、端點契約、4 個 spike、程式骨架、測試順序、風險與待驗清單 | 現行 |
+| `identity-request-plugin-endpoint-implementation-plan.md` | plugin 端點實作與測試計畫：已驗證事實、端點契約、6 個 phase、程式骨架、測試順序、風險與待驗清單 | 現行 |
 
 ## 2. 溝通用
 

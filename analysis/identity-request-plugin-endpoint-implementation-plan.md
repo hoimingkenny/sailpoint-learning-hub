@@ -1,5 +1,12 @@
 # Identity Request Plugin — 端點實作與測試計畫
 
+## 簡介（5 分鐘版）
+
+**這份文件講什麼**：plugin 端點怎麼做、怎麼測——6 個 phase、程式骨架、測試順序、風險。
+**結論**：約 7–10 天；核心是委派原廠 resource，授權在原廠方法內部執行（已用 bytecode 確認）。
+**你需要知道**：Phase 2 是 Go / No-Go 決策點，不成立就退回零 Java 方案，後面全部作廢。兩個硬限制：一次呼叫只有一種 items filter；plugin 套件沒有例外 mapper，403 要自己轉。
+**狀態**：現行；V1–V10 待實例驗證。
+
 > 狀態：Draft · 2026-12-18
 > 依據：`identity-request-plugin-api-spec.md` §2（混合方案）、`identity-request-expected-behaviour.md`、`identity-request-plugin-acceptance.md` §2.5
 > 範圍：plugin 端點的實作與測試。前端與原廠端點不在本文件。
@@ -12,9 +19,10 @@
 | --- | --- |
 | 要做什麼 | plugin 骨架 + **1 支聚合端點** `GET /plugin/rest/identity-requests/{requestId}` |
 | 核心機制 | 委派原廠 resource；**授權在原廠方法內部執行**（bytecode 已確認，不是靠外部 filter） |
+| 分階段 | 6 個 phase，一次只驗一件事；**Phase 2 結束是 Go / No-Go 決策點** |
 | 最大的設計限制 | 一次呼叫只能產生一種 items filter → Request items 與 Filtered items 必須分兩次呼叫 |
-| 工期 | Spike 0–4 約 7–10 天（1 人），不含環境等待與前端 |
-| 退回條件 | 委派拿不到資料 / 授權沒跑 / user context 不正確 → 放棄 plugin 端點，退回純方案 A（零 Java） |
+| 工期 | 約 7–10 天（1 人），不含環境等待與前端 |
+| 退回條件 | Phase 2 的 A1 / A2 / A4 任一不成立 → 放棄 plugin 端點，退回純方案 A（零 Java） |
 
 ---
 
@@ -53,7 +61,7 @@
 }
 ```
 
-- 每一段都與原廠端點**同形同值**；`ListResult` 直接放進 Map，由 Jackson 序列化（Spike 3 要驗證 JSON 形狀與原廠一致，不一致就明確轉換）
+- 每一段都與原廠端點**同形同值**；`ListResult` 直接放進 Map，由 Jackson 序列化（Phase 3 要驗證 JSON 形狀與原廠一致，不一致就明確轉換）
 - 參數：`start` / `limit` / `sort` / `colKey` / `groupBy` + filter 參數（同名轉發，格式見 API 規格 §1.2.4）
 - `interactions` / `messages` 的 `sort` / `start` / `limit` 由端點顯式帶入（順序 sort, start, limit）
 
@@ -61,7 +69,7 @@
 
 `getItems()` 會用繼承的 `uriInfo` 重算 filters（事實 #6），所以聚合端點**無法**在同一個回應裡同時給 Request items 與 Filtered items。
 
-做法（二選一，Spike 3 決定）：
+做法（二選一，Phase 3 決定）：
 
 1. 前端要兩張表就打兩次聚合端點，帶不同的 `compilationStatus` filter（語意與原廠完全一致）
 2. 聚合端點只回 Request items；Filtered items 走原廠端點
@@ -88,21 +96,168 @@
 
 ---
 
-## 3. 實作步驟
+## 3. 分階段計畫
 
-| Spike | 內容 | 產出 | 驗收條件 | 工期 |
-| --- | --- | --- | --- | --- |
-| **0. 環境** | 可登入的 IIQ ≥ 9.0、可上傳 plugin 的管理員帳號、3 組測試帳號 + 1 個旁觀者、測試資料 | 環境清單 | 清單全綠（驗收計畫 L0） | 0.5 天（常是瓶頸） |
-| **1. 骨架** | `manifest.xml`（`resourceClassNames` / `minSystemVersion` / `maxSystemVersion`）+ 空 resource + Ant build + 打包 zip | 可安裝的 plugin zip | plugin 裝得上；`GET /plugin/rest/identity-requests/ping` 回 200；**manifest 元素名與巢狀層級釘死** | 1 天 |
-| **2. 委派 spike** | 只做 `request` 一段：`new IdentityRequestResource(this, requestId).getIdentityRequest()`，含 403 轉換 | 最小可運作端點 | A1 拿得到資料、A2 旁觀者 403、A3 沒被吞、A4 user context 正確 | 1–2 天 |
-| **3. 補齊 5 段** | items / interactions / messages / changeItems + 參數轉發 + 錯誤處理 + 決定 §2.2 的做法 | 完整聚合端點 | B 對拍全過（5 段 + 分頁 / 排序 / colKey / filter） | 2–3 天 |
-| **4. 硬化** | 授權矩陣、負向邊界、部署生命週期、效能、文件 | 可上線的版本 | C / D / E 全過；驗收紀錄表填完 | 2–3 天 |
+### 3.0 分階段原則
 
-**順序理由**：Spike 1 先打掉「manifest 元素名」這個靜態分析答不了的問題（成本最低）；Spike 2 只驗證委派與授權是否成立——不成立就整條路退回純方案 A，不必先做完 5 段。
+1. **一次只驗一件事**：每個 phase 只回答一個問題，不順手做別的
+2. **每個 phase 都有 exit criteria**：不過就停下來，不往下一個 phase 走
+3. **Phase 2 是 Go / No-Go**：不成立就退回純方案 A，Phase 3–5 全部作廢
+4. **先做可關掉的診斷端點**，再做正式端點
+5. **診斷端點不得繞過原廠授權**：它只能回報原廠授權器的結果，不能自己判斷
+
+### 3.1 Phase 0 — 環境與帳號（0.5 天，不寫程式）
+
+| 項目 | 內容 |
+| --- | --- |
+| 回答的問題 | 這個環境能不能支撐驗證？ |
+| 做什麼 | 可登入的 IIQ ≥ 9.0、可上傳 plugin 的管理員帳號、3 組測試帳號 + 1 個旁觀者、測試資料 |
+| 不做什麼 | 任何程式、任何 plugin 打包 |
+| Exit criteria | 驗收計畫 L0 清單全綠 |
+| 卡住怎麼辦 | 先補環境；不要先寫程式再回頭找環境 |
+
+### 3.2 Phase 1 — 骨架與掛載（1 天）
+
+| 項目 | 內容 |
+| --- | --- |
+| 回答的問題 | plugin 裝得上嗎？`/plugin/rest` 掛得上嗎？授權註解有效嗎？ |
+| 做什麼 | `manifest.xml`（`resourceClassNames` / `minSystemVersion` / `maxSystemVersion`）+ 空 resource + `GET .../ping`（`@AllowAll`）+ Ant build + 打包 zip |
+| 不做什麼 | 任何委派、任何原廠呼叫、任何業務邏輯 |
+| Exit criteria | plugin 可安裝；`ping` 回 200；**故意拿掉註解 → 被拒**（fail-closed 成立）；manifest 元素名與巢狀層級釘死（V1） |
+| 失敗怎麼辦 | manifest 元素名錯 → 用最小 manifest 反覆試到對為止，這是本 phase 唯一的目的 |
+
+### 3.3 Phase 2 — 診斷：context 與委派授權（1–2 天）★ Go / No-Go
+
+| 項目 | 內容 |
+| --- | --- |
+| 回答的問題 | 委派後拿得到資料嗎？原廠授權器有跑嗎？user context 是登入者嗎？ |
+| 做什麼 | 兩支診斷端點：`GET .../diag/whoami`（回登入者 id / name / locale）、`GET .../diag/{requestId}`（只委派 `getIdentityRequest()`，含 403 轉換） |
+| 不做什麼 | items / interactions / messages / changeItems、任何聚合、任何 enrich |
+| Exit criteria | A1 請求者 200；A2 **旁觀者 403 / 404**；A3 例外轉 403 沒被吞；A4 user context 以登入者為準 |
+| 順帶驗證 | V2（`uriInfo` 是否注入）、V3（`init()` 是否自動呼叫）、V5（有沒有全域 exception mapper） |
+| **決策點** | 四項全過 → 進 Phase 3；**任一不過 → 停用 plugin 端點，退回純方案 A（零 Java），Phase 3–5 作廢** |
+
+### 3.4 Phase 3 — 補齊聚合端點（2–3 天）
+
+| 項目 | 內容 |
+| --- | --- |
+| 回答的問題 | 5 段資料與參數能不能與原廠同形同值？ |
+| 做什麼 | items / interactions / messages / changeItems、參數轉發、錯誤處理、決定 §2.2 兩份 items 的做法 |
+| 不做什麼 | 新增欄位、enrich、任何原廠沒有的行為、任何授權調整 |
+| Exit criteria | 對拍 5 段逐欄位一致；分頁 / 排序 / `colKey` / filter 行為一致；JSON 形狀一致（V6、V7、V8） |
+| 失敗怎麼辦 | 某段對不上 → 記錄差異並停下，**不要**為了讓它過而改語意或自己組資料 |
+
+### 3.5 Phase 4 — 對拍與硬化（2–3 天）
+
+| 項目 | 內容 |
+| --- | --- |
+| 回答的問題 | 授權矩陣、負向邊界、部署生命週期、效能過不過？ |
+| 做什麼 | 4 角色 × 5 段、負向邊界、fail-closed 複測、部署 / 移除 / 覆蓋安裝、效能記錄 |
+| 不做什麼 | 新功能、範圍擴大 |
+| Exit criteria | 測試計畫 C / D / E 全過；驗收紀錄表填完；差異逐項有結論 |
+
+### 3.6 Phase 5 — 收尾（1 天）
+
+| 項目 | 內容 |
+| --- | --- |
+| 回答的問題 | 能不能安全交付？ |
+| 做什麼 | 關掉或收斂診斷端點（plugin setting 開關，或改標 `@SystemAdmin`）、補文件、交付 zip |
+| Exit criteria | 診斷端點在正式環境**不能**被一般使用者呼叫；文件與驗收紀錄齊全 |
+
+### 3.7 工期合計
+
+| Phase | 天數 |
+| --- | --- |
+| 0 環境 | 0.5 |
+| 1 骨架與掛載 | 1 |
+| 2 診斷（Go / No-Go） | 1–2 |
+| 3 補齊聚合 | 2–3 |
+| 4 對拍與硬化 | 2–3 |
+| 5 收尾 | 1 |
+| **合計** | **約 7.5–10.5 天**（不含環境等待與前端） |
+
+### 3.8 診斷端點清單與規則（Phase 1–2）
+
+| 端點 | 驗證什麼 | 預期 |
+| --- | --- | --- |
+| `GET /plugin/rest/identity-requests/ping` | plugin REST 掛載、授權註解生效 | 200；拿掉註解 → 被拒 |
+| `GET /plugin/rest/identity-requests/diag/whoami` | user context 注入 | 回登入者 id / name / locale；換帳號要跟著變 |
+| `GET /plugin/rest/identity-requests/diag/{requestId}` | 委派 + 原廠授權器 | 請求者 200；旁觀者 403；例外轉 403 |
+| `GET /plugin/rest/identity-requests/diag/{requestId}/items`（Phase 3 才需要） | filter / 分頁 / `colKey` 是否自動沿用 `uriInfo` | 與原廠端點一致 |
+
+三條規則：
+
+1. **不得繞過原廠授權**——只回報原廠授權器的結果，不自己判斷可不可以看
+2. **每個方法都要有授權註解**——沒標註直接被拒，正好當 fail-closed 的測試
+3. **正式版要關掉**——用 plugin setting 開關或 `@SystemAdmin`，避免留下可被濫用的入口（Phase 5）
 
 ---
 
-## 4. 程式骨架（Spike 2 的起點）
+## 4. 程式骨架
+
+### 4.1 診斷端點（Phase 1–2）
+
+```java
+package com.example.iiq.identityrequest;
+
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
+import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.WebApplicationException;
+import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.Response;
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import sailpoint.authorization.UnauthorizedAccessException;
+import sailpoint.rest.plugin.AllowAll;
+import sailpoint.rest.plugin.BasePluginResource;
+import sailpoint.rest.ui.identityrequest.IdentityRequestResource;
+
+@Path("/identity-requests")
+@Produces(MediaType.APPLICATION_JSON)
+public class IdentityRequestDiagResource extends BasePluginResource {
+
+    @Override
+    public String getPluginName() {
+        return "IdentityRequestPlugin";
+    }
+
+    // Phase 1：只驗證掛載與授權註解
+    @GET
+    @Path("/ping")
+    @AllowAll
+    public Map<String, Object> ping() {
+        return Map.of("ok", Boolean.TRUE);
+    }
+
+    // Phase 2：驗證 user context
+    @GET
+    @Path("/diag/whoami")
+    @AllowAll
+    public Map<String, Object> whoami() {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("userName", getLoggedInUserName());
+        out.put("locale", String.valueOf(getLocale()));
+        return out;
+    }
+
+    // Phase 2：驗證委派與原廠授權器（只做 request 一段）
+    @GET
+    @Path("/diag/{requestId}")
+    @AllowAll
+    public Object diag(@PathParam("requestId") String requestId) {
+        try {
+            return new IdentityRequestResource(this, requestId).getIdentityRequest();
+        } catch (UnauthorizedAccessException e) {
+            throw new WebApplicationException(Response.Status.FORBIDDEN);
+        }
+    }
+}
+```
+
+### 4.2 聚合端點（Phase 3）
 
 ```java
 package com.example.iiq.identityrequest;
@@ -170,8 +325,8 @@ public class IdentityRequestAggregateResource extends BasePluginResource {
 - **不要**在 catch 區塊裡回傳部分資料；任一段被拒就是整個 403
 - **不要**自己組 `Filter`、不要呼叫 service 層（會繞過原廠授權與 filter 語意）
 - `getItems()` 內部會重算 filters（事實 #6），所以 items 段的 filter 完全由呼叫端的 query 決定
-- 若 JSON 形狀與原廠不一致（Spike 3 驗證），改為明確轉成 `{count, objects}`
-- 是否需要自行呼叫 `init()`（`BaseListResource.init()` 會套 `WebUtil.getResultLimit()`）→ Spike 2 確認；plugin 端點若沒有 filter 自動呼叫，就自己呼叫
+- 若 JSON 形狀與原廠不一致（Phase 3 驗證），改為明確轉成 `{count, objects}`
+- 是否需要自行呼叫 `init()`（`BaseListResource.init()` 會套 `WebUtil.getResultLimit()`）→ Phase 2 確認（V3）
 
 ---
 
@@ -179,8 +334,9 @@ public class IdentityRequestAggregateResource extends BasePluginResource {
 
 | key | 值 | 必要性 |
 | --- | --- | --- |
-| `resourceClassNames` | `com.example.iiq.identityrequest.IdentityRequestAggregateResource` | **必要**（沒宣告就不會被 Jersey 註冊） |
+| `resourceClassNames` | 診斷與聚合 resource 的類別名 | **必要**（沒宣告就不會被 Jersey 註冊） |
 | `minSystemVersion` / `maxSystemVersion` | 9.0 / 視情況 | 建議（避免升級後靜默壞掉） |
+| `settings` | 診斷端點開關 | Phase 5 收斂診斷端點時使用 |
 | `fullPage` | title | 只有要做頁面才需要 |
 | `snippets` | 導向舊頁 → plugin 頁（保留 hash） | 只有要做導向才需要 |
 | `rightRequired` | 與原廠頁一致 | 有頁面時需要 |
@@ -197,7 +353,7 @@ list 的 XML 形狀（9.0 內建 help《Plugin Java Classes》確認）：
 </entry>
 ```
 
-> **待實例驗證**：元素名大小寫與巢狀層級（jar 內無 DTD，DTD 是執行期動態產生）→ Spike 1 的首要目標。
+> **待實例驗證**：元素名大小寫與巢狀層級（jar 內無 DTD，DTD 是執行期動態產生）→ Phase 1 的首要目標。
 
 打包結構：
 
@@ -214,25 +370,35 @@ identity-request-plugin.zip
 
 ## 6. 測試計畫
 
-對應 `identity-request-plugin-acceptance.md` §2.5 與 `identity-request-expected-behaviour.md` §5。執行順序由下往上，前一階不過就停。
+對應 `identity-request-plugin-acceptance.md` §2.5 與 `identity-request-expected-behaviour.md` §5。**測試跟著 phase 走**，前一階不過就停。
 
-### 6.1 委派四項（決定混合方案成不成立）
+| Phase | 測試項 |
+| --- | --- |
+| Phase 1 之前 | 本機靜態檢查（§6.8） |
+| 0 | 驗收計畫 L0 環境清單 |
+| 1 | 掛載、`ping`、fail-closed（拿掉註解應被拒） |
+| 2 | A1–A4 委派四項 + V2 / V3 / V5 |
+| 3 | B 契約對拍（5 段 + 分頁 / 排序 / colKey / filter） |
+| 4 | C 授權矩陣、D 負向邊界、E 部署生命週期、效能記錄 |
+| 5 | 診斷端點已關閉、文件與驗收紀錄齊全 |
+
+### 6.1 委派四項（Phase 2，決定混合方案成不成立）
 
 | # | 測什麼 | 預期 | 不通過代表 |
 | --- | --- | --- | --- |
-| A1 | 請求者打聚合端點 | 200，5 段齊全 | classloader 拿不到原廠 resource → 退回純方案 A |
+| A1 | 請求者打端點 | 200，資料齊全 | classloader 拿不到原廠 resource → 退回純方案 A |
 | A2 | **旁觀者**打同一 requestId | 403 / 404（**絕不能 200**） | 授權沒委派成功 → 立刻停用端點 |
 | A3 | 例外是否被吞 | `UnauthorizedAccessException` → 403 | 資安缺口 |
 | A4 | user context | locale / 顯示名稱 / 日期格式以**登入者**為準 | context 掉了 → 退回純方案 A |
 
-### 6.2 契約對拍（同一筆 request，原廠 5 支 vs 聚合端點）
+### 6.2 契約對拍（Phase 3，同一筆 request，原廠 5 支 vs 聚合端點）
 
 - 逐欄位 JSON diff：基本資料（含 `policyViolations`）、`items`（`colKey` 三組）、`interactions`（含 `workItemId` / `hasWorkItemAccess`）、`messages`（只有 `type` 與 `messageOrKey`）、`changeItems`（`groupBy=provisioningEngine`）
 - 分頁與排序：`start` / `limit` / `sort` 結果一致；`limit=99999` 的截斷行為一致
 - filter：`compilationStatus` 的 `Equals Filtered` 與 `NotEquals ["Expansion"]` 都要正確，省略 `property` 欄位仍可用
 - 聚合端點**不得**多出或改寫既有欄位語意
 
-### 6.3 授權矩陣（4 角色 × 5 段）
+### 6.3 授權矩陣（Phase 4，4 角色 × 5 段）
 
 請求者 / 審批者 / 旁觀者 / 系統管理員各打一次同一 requestId，記錄 status：
 
@@ -240,22 +406,22 @@ identity-request-plugin.zip
 - **每一格都要與原廠端點一致**，plugin 端點不得比原廠寬
 - 列表端點另外注意：它本身不做物件過濾（`AllowAllAuthorizer` + `LcmEnabledAuthorizer`），「只看得到自己相關的請求」完全靠 service 層查詢條件，必須實測
 
-### 6.4 負向與邊界
+### 6.4 負向與邊界（Phase 4）
 
 - 不存在的 `requestId` → 404
 - 畸形參數（壞掉的 filter JSON、非法 `sort`）→ 400，不是 500
 - 未登入 / session 過期 → 401
-- 故意拿掉某個方法的授權註解 → 應被 `PluginAuthorizationFilter` 拒絕（fail-closed 驗證）；同時確認每個方法都有標註
-- 確認聚合端點**沒有**順手開放取消、附件、留言、表單
+- 故意拿掉某個方法的授權註解 → 應被 `PluginAuthorizationFilter` 拒絕（fail-closed 複測）；同時確認每個方法都有標註
+- 確認端點**沒有**順手開放取消、附件、留言、表單
 
-### 6.5 部署與生命週期
+### 6.5 部署與生命週期（Phase 4）
 
 - plugin zip 可安裝、`resourceClassNames` 有被註冊
 - 停用 / 移除 plugin 後，原廠 `identityRequest.jsf` 完全正常
 - 覆蓋安裝新版本無殘留舊檔
 - `minSystemVersion` / `maxSystemVersion` 設對
 
-### 6.6 效能
+### 6.6 效能（Phase 4）
 
 - 聚合端點 vs 前端平行打 5 支原廠端點的總時間比較
 - 大量 items 下的回應時間（門檻數字尚未訂定，先記錄）
@@ -267,7 +433,7 @@ identity-request-plugin.zip
 - 每項證據：URL + HTTP status + 回應片段，填進驗收計畫 §9 紀錄表
 - 對拍用 JSON diff 腳本，差異逐項有結論
 
-### 6.8 本機能做的靜態檢查（不用實機）
+### 6.8 本機能做的靜態檢查（不用實機，Phase 1 之前就能做）
 
 - 每個 resource 方法都有授權註解
 - `@Path` / `@Produces` 正確、類別可被 `resourceClassNames` 參照
@@ -279,32 +445,34 @@ identity-request-plugin.zip
 
 | # | 風險 | 影響 | 緩解 |
 | --- | --- | --- | --- |
-| R1 | plugin classloader 取不到原廠 resource | 端點完全不能用 | Spike 2 先驗；不成立就退回純方案 A |
+| R1 | plugin classloader 取不到原廠 resource | 端點完全不能用 | Phase 2 先驗；不成立就退回純方案 A |
 | R2 | 委派後 user context 不是登入者 | 越權或看到別人的資料 | A4 驗證；不成立就退回純方案 A |
-| R3 | `UnauthorizedAccessException` 沒有 mapper，變成 500 | 錯誤狀態不正確 | 端點明確轉 403（事實 #12）；Spike 2 驗證 |
-| R4 | plugin 端點沒有自動呼叫 `init()` / 沒有注入 `uriInfo` | filter 與分頁失效 | Spike 2 確認；必要時自行呼叫 `init()` |
-| R5 | manifest 元素名不確定（jar 無 DTD） | Spike 1 卡住 | 用最小 manifest 試裝，這就是 Spike 1 的目的 |
+| R3 | `UnauthorizedAccessException` 沒有 mapper，變成 500 | 錯誤狀態不正確 | 端點明確轉 403（事實 #12）；Phase 2 驗證 |
+| R4 | plugin 端點沒有自動呼叫 `init()` / 沒有注入 `uriInfo` | filter 與分頁失效 | Phase 2 確認（V2 / V3）；必要時自行呼叫 `init()` |
+| R5 | manifest 元素名不確定（jar 無 DTD） | Phase 1 卡住 | 用最小 manifest 試裝，這就是 Phase 1 的目的 |
 | R6 | 原廠 resource 建構子簽章在 9.x 升級後改變 | 編譯 / 執行失敗 | `minSystemVersion` / `maxSystemVersion`；升級先在測試實例驗 |
 | R7 | 為了湊兩份 items 而自己組 filter | 繞過原廠語意與授權 | 禁止；改用 §2.2 的兩種做法 |
-| R8 | 聚合端點被誤當成可以順便加功能的地方 | 授權面擴大 | 每新增一支端點都要重跑 A2 / A3 / A4 與 fail-closed 檢查 |
+| R8 | 診斷端點被留在正式環境 | 可被濫用的入口 | Phase 5 關掉或收斂為 `@SystemAdmin` |
+| R9 | 聚合端點被誤當成可以順便加功能的地方 | 授權面擴大 | 每新增一支端點都要重跑 A2 / A3 / A4 與 fail-closed 檢查 |
 
-**退回條件**：A1 / A2 / A4 任一不成立 → 放棄 plugin 端點，退回純方案 A（前端直接打原廠 5 支，零 Java）。此時 API 規格 §2.3 整節作廢。
+**退回條件**：Phase 2 的 A1 / A2 / A4 任一不成立 → 放棄 plugin 端點，退回純方案 A（前端直接打原廠 5 支，零 Java）。此時 API 規格 §2.3 整節作廢。
 
 ---
 
 ## 8. 待實例驗證清單
 
-| # | 項目 | 在哪個 spike |
+| # | 項目 | 在哪個 phase |
 | --- | --- | --- |
-| V1 | `manifest.xml` 元素名與巢狀層級（`resourceClassNames` 等） | Spike 1 |
-| V2 | plugin REST 是否自動注入 `request` / `headers` / `uriInfo` 到 `BaseResource` 欄位 | Spike 2 |
-| V3 | plugin REST 是否自動呼叫 `BaseListResource.init()`（套用 `getResultLimit()`） | Spike 2 |
-| V4 | 委派後 `authorize()` 用的是不是登入者的 `UserContext` | Spike 2（A4） |
-| V5 | plugin REST 是否有全域 exception mapper（決定 403 要不要自己轉） | Spike 2 |
-| V6 | `ListResult` 放進 Map 後的 JSON 形狀是否與原廠一致 | Spike 3 |
-| V7 | filter 參數在聚合端點上是否與原廠完全同義 | Spike 3 |
-| V8 | 兩份 items（Request / Filtered）的最終做法（§2.2） | Spike 3 |
-| V9 | 效能門檻的具體數字 | Spike 4 |
+| V1 | `manifest.xml` 元素名與巢狀層級（`resourceClassNames` 等） | Phase 1 |
+| V2 | plugin REST 是否自動注入 `request` / `headers` / `uriInfo` 到 `BaseResource` 欄位 | Phase 2 |
+| V3 | plugin REST 是否自動呼叫 `BaseListResource.init()`（套用 `getResultLimit()`） | Phase 2 |
+| V4 | 委派後 `authorize()` 用的是不是登入者的 `UserContext` | Phase 2（A4） |
+| V5 | plugin REST 是否有全域 exception mapper（決定 403 要不要自己轉） | Phase 2 |
+| V6 | `ListResult` 放進 Map 後的 JSON 形狀是否與原廠一致 | Phase 3 |
+| V7 | filter 參數在聚合端點上是否與原廠完全同義 | Phase 3 |
+| V8 | 兩份 items（Request / Filtered）的最終做法（§2.2） | Phase 3 |
+| V9 | 效能門檻的具體數字 | Phase 4 |
+| V10 | 診斷端點的關閉方式（plugin setting 或 `@SystemAdmin`） | Phase 5 |
 
 ---
 

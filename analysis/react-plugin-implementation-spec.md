@@ -1,5 +1,12 @@
 # React Plugin 實作規格（Identity Request 頁重寫）
 
+## 簡介（5 分鐘版）
+
+**這份文件講什麼**：早期 L2 實作規格——自訂 JAR 直接呼叫原廠 service 層。
+**結論**：L2 決策已由混合方案取代；plugin 託管模型、執行環境變數、manifest key 的靜態分析仍可參考。
+**你需要知道**：不要依 §10 與 §11 實作。
+**狀態**：歷史紀錄，已被取代。
+
 > ⚠️ **狀態：已被取代（2026-12-18）**
 > 本文件是早期方案（自訂 JAR 直接呼叫原廠 service 層，簡稱 L2）的紀錄，**不是現行決策**。現行決策為**混合方案**：資料與授權一律走原廠 `/ui/rest/*`，plugin 只加 1 支委派原廠 resource 的聚合端點。權威文件：`identity-request-plugin-api-spec.md` §2、`identity-request-expected-behaviour.md`。保留原因：§1 plugin 託管模型、§2 執行環境變數、§11.1 manifest key 的靜態分析仍可參考。
 
