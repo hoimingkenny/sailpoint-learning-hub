@@ -3,6 +3,7 @@
 > 狀態：Draft · 2026-12-18
 > 目的：先用這 5 支 API 驗證「Identity Request 頁面的資料能不能拿得到」，驗證通過再談其他。
 > 補充：表單類 work item（Form work item）另需一組 `/ui/rest/forms/*` 端點，完整契約見 §6；附件、留言、角色詳情、取消、Email 提醒等原廠功能見 §7。
+> 決策：採用方案 A（前端直接打原廠端點），授權沿用原廠；預期行為見 `analysis/identity-request-expected-behaviour.md`。
 
 ---
 
@@ -133,32 +134,43 @@ URL 完全相同，只差一個以 property 名命名的 query param（見 §1.2
 
 ---
 
-## 2. 重點：這 5 支**就是原廠端點**，可以先用原生的
+## 2. 決策：採用方案 A — 前端直接打原廠端點
 
-這 5 個 path 與 IIQ 9.0 既有端點完全一致（已用 javap 讀過 `@Path` 註解確認）。表單端點同理（見 §6.8）。所以有兩種做法：
+**已決定採用方案 A。** 授權完全沿用原廠，不寫 plugin facade。
 
-### 方案 A — 前端直接打原廠端點（建議先做這個）
+這 5 個 path 與 IIQ 9.0 既有端點完全一致（已用 javap 讀過 `@Path` 註解確認），表單端點同理（見 §6.8）。
+
+### 2.1 為什麼不寫 facade
+
+| 理由 | 說明 |
+| --- | --- |
+| facade 只能做端點層級授權 | `@AllowAll` / `@RequiredRight` / `@SystemAdmin` 只能決定「能不能打這支 API」，無法表達「能不能看**這一筆**請求」 |
+| 物件層級規則在原廠授權器裡 | `IdentityRequestAccessAuthorizer` / `IdentityRequestCancelAuthorizer` / `WorkItemAuthorizer` 是逐端點、逐物件套用，每支端點掛的組合還不同 |
+| 要正確就得在 facade 內重跑原廠授權器 | 等於自己維護一份授權邏輯，還要跟著原廠版本走 |
+| 授權一旦放寬就是資安事件 | 沿用原廠已驗證的行為，風險最低 |
+
+原廠授權分布與逐角色預期行為見 **`analysis/identity-request-expected-behaviour.md`**；該文件的預期行為矩陣是授權驗收的基準。
+
+### 2.2 方案 A 的內容
 
 | | |
 | --- | --- |
 | 要寫的 Java | **零** |
 | plugin 內容 | 只有頁面（fullPage）+ 導向 snippet + React bundle |
-| 驗證成本 | 最低 |
-| 風險 | 原廠端點的授權行為未知（見 §4） |
+| 授權 | 完全沿用原廠（見 expected behaviour §2） |
+| 風險 | 原廠端點的授權行為需實測確認（見 §4 與 expected behaviour §5） |
 
 做法：React 頁直接 `fetch('/identityiq/ui/rest/identityRequests/' + id)`，完全不碰後端。
 
-### 方案 B — plugin 提供 facade
+### 2.3 方案 A 的代價（都可接受）
 
-在方案 A 的基礎上，plugin 加一支 `/plugin/rest/identity-requests/{requestId}` 聚合端點，一次回傳整頁（取代 5 支瀑布式請求），並把描述欄 enrich 進去。
+- 前端要平行打 5 支請求，而不是 1 支聚合請求
+- 前端要自己推導狀態（`isXxx()` 不在回應裡）
+- item 沒有 `description`，改用 `displayableValue` / `requesterComments`；需要完整描述時再打 `roleDetails` / `managedAttributeDetails`（原廠也是這樣做，見 §1.5、§7.3）
 
-| | |
-| --- | --- |
-| 要寫的 Java | 1～2 支 resource |
-| 為什麼要 | 消除瀑布式請求、補描述欄（item 無 `description`，需另從 roleDetails / managedAttributeDetails 取，見 §1.5、§7.3） |
-| 什麼時候做 | 等方案 A 驗證完、確定缺什麼再說 |
+### 2.4 方案 B（不採用）
 
-**建議：先 A，驗證完再決定要不要 B。**
+在方案 A 的基礎上，plugin 加一支 `/plugin/rest/identity-requests/{requestId}` 聚合端點，一次回傳整頁並補描述欄。**目前不採用**；只有在 expected behaviour 驗收發現原廠授權比預期寬（資安缺口）時，才重新評估。
 
 ---
 
@@ -216,7 +228,7 @@ URL 完全相同，只差一個以 property 名命名的 query param（見 §1.2
 
 | # | 項目 | 影響 |
 | --- | --- | --- |
-| 1 | 原廠 `/ui/rest/*` 對一般使用者的授權規則 | 決定 React 頁能不能直接呼叫 |
+| 1 | 原廠 `/ui/rest/*` 對一般使用者的授權規則 | 決定 React 頁能不能直接呼叫；逐角色預期行為見 `identity-request-expected-behaviour.md` §4 |
 | 2 | #2 回應列的 JSON key 名（由 UIConfig 的 dataIndex/property 決定） | 影響前端欄位對接 |
 | 3 | 頁面本身要不要 CSRF header | 影響 fetch 呼叫方式 |
 | 4 | `identity` / `checkboxgroup` / `multiselect` 三種 type 是否真的會出現（原廠靠 Field 的 `xtype` 覆寫） | 決定 React 要不要補實作 |
@@ -235,7 +247,7 @@ URL 完全相同，只差一個以 property 名命名的 query param（見 §1.2
 | key | 值 |
 | --- | --- |
 | `fullPage` | title = "Identity Requests" |
-| `resourceClassNames` | 方案 A：不需要；方案 B：再加 |
+| `resourceClassNames` | 不需要（採用方案 A，不註冊 REST resource） |
 | `scriptPackageNames` | React bundle 路徑 |
 | `snippets` | 導向舊頁 → plugin 頁（保留 hash） |
 | `rightRequired` | 對應原頁的權限 |
